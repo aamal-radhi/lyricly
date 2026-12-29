@@ -39,19 +39,16 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    // All 3 languages start ON
+    // Romanization and English start ON; Arabic starts OFF for non-Arabic users
     expect(find.text('عربي'), findsOneWidget);
     expect(find.text('Romanization'), findsOneWidget);
     expect(find.text('English'), findsOneWidget);
     expect(find.byIcon(Icons.lock_rounded), findsNothing);
 
-    // Turn off Arabic and Romanization
-    await tester.tap(find.text('عربي'));
-    await tester.pumpAndSettle();
+    // Turn off Romanization -> English is now locked as the last active pill
     await tester.tap(find.text('Romanization'));
     await tester.pumpAndSettle();
 
-    // English is now locked as the last active pill
     expect(find.byIcon(Icons.lock_rounded), findsOneWidget);
 
     // Attempting to turn off English keeps it ON and displays the hint

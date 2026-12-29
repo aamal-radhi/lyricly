@@ -33,8 +33,8 @@ class _LyricPlayerScreenState extends State<LyricPlayerScreen>
   String? _playerError;
   bool _isVideoPlaying = false;
 
-  // Language toggles (at least one must always stay ON)
-  bool _showArabic = true;
+  // Language toggles (at least one must always stay ON; targeting non-Arabic users)
+  bool _showArabic = false;
   bool _showRoman = true;
   bool _showEnglish = true;
   String? _nudgedLang;
@@ -656,25 +656,12 @@ class _LyricPlayerScreenState extends State<LyricPlayerScreen>
             ),
           ),
         ],
-        SizedBox(height: isCompact ? 8 : 14),
-        if (isCompact)
-          SingleChildScrollView(
-            scrollDirection: Axis.horizontal,
-            child: Row(
-              children: [
-                for (int i = 0; i < metadataChips.length; i++) ...[
-                  metadataChips[i],
-                  if (i < metadataChips.length - 1) const SizedBox(width: 6),
-                ],
-              ],
-            ),
-          )
-        else
-          Wrap(
-            spacing: 8,
-            runSpacing: 8,
-            children: metadataChips,
-          ),
+        SizedBox(height: isCompact ? 10 : 14),
+        Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          children: metadataChips,
+        ),
       ],
     );
   }
@@ -1008,14 +995,14 @@ class _LyricPlayerScreenState extends State<LyricPlayerScreen>
                   ),
                   if (isActive)
                     Positioned(
-                      top: 0,
+                      bottom: 0,
                       left: 0,
                       right: 0,
                       child: SizedBox(
-                        height: 3,
+                        height: 3.5,
                         child: LinearProgressIndicator(
                           value: progress,
-                          backgroundColor: Colors.transparent,
+                          backgroundColor: p.accent.withValues(alpha: 0.14),
                           valueColor: AlwaysStoppedAnimation<Color>(p.accent),
                         ),
                       ),
@@ -1423,7 +1410,32 @@ class _LyricLineBlock extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        if (showArabic) ...[
+        if (showRoman) ...[
+          Text(
+            line.romanization,
+            style: GoogleFonts.plusJakartaSans(
+              fontSize: isCompact ? 16.5 : 17.5,
+              fontWeight: FontWeight.w700,
+              height: 1.35,
+              letterSpacing: -0.1,
+              color: p.romanText,
+            ),
+          ),
+          if (showEnglish || showArabic) const SizedBox(height: 4),
+        ],
+        if (showEnglish) ...[
+          Text(
+            line.english,
+            style: GoogleFonts.plusJakartaSans(
+              fontSize: isCompact ? 14.5 : 15.5,
+              fontWeight: FontWeight.w500,
+              height: 1.45,
+              color: p.englishText,
+            ),
+          ),
+          if (showArabic) const SizedBox(height: 5),
+        ],
+        if (showArabic)
           Align(
             alignment: Alignment.centerRight,
             child: Text(
@@ -1431,35 +1443,11 @@ class _LyricLineBlock extends StatelessWidget {
               textDirection: TextDirection.rtl,
               textAlign: TextAlign.right,
               style: GoogleFonts.ibmPlexSansArabic(
-                fontSize: isCompact ? 18 : 20,
-                fontWeight: FontWeight.w600,
+                fontSize: isCompact ? 14.5 : 15.5,
+                fontWeight: FontWeight.w400,
                 height: 1.45,
                 color: p.arabicText,
               ),
-            ),
-          ),
-          const SizedBox(height: 3),
-        ],
-        if (showRoman) ...[
-          Text(
-            line.romanization,
-            style: GoogleFonts.plusJakartaSans(
-              fontSize: isCompact ? 13.5 : 14,
-              fontWeight: FontWeight.w600,
-              height: 1.38,
-              color: p.romanText,
-            ),
-          ),
-          const SizedBox(height: 2),
-        ],
-        if (showEnglish)
-          Text(
-            line.english,
-            style: GoogleFonts.plusJakartaSans(
-              fontSize: isCompact ? 13.5 : 14,
-              fontWeight: FontWeight.w400,
-              height: 1.42,
-              color: p.englishText,
             ),
           ),
       ],
