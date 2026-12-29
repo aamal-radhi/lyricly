@@ -88,8 +88,8 @@ class LyriclyPalette extends ThemeExtension<LyriclyPalette> {
     textSecondary: Color(0xFF475569),
     textMuted: Color(0xFF64748B),
     arabicText: Color(0xFF78716C),
-    romanText: Color(0xFF1E1B4B),
-    englishText: Color(0xFF334155),
+    romanText: Color(0xFF3B446E),
+    englishText: Color(0xFF0F172A),
     navBg: Color(0xF5FFFFFF),
   );
 
@@ -107,8 +107,8 @@ class LyriclyPalette extends ThemeExtension<LyriclyPalette> {
     textSecondary: Color(0xB8DAE4FF),
     textMuted: Color(0x88A5B4FC),
     arabicText: Color(0xB3FFF5E1),
-    romanText: Color(0xF5F1F5FF),
-    englishText: Color(0xDCE2E8F0),
+    romanText: Color(0xCCDAE4FF),
+    englishText: Color(0xF5FFFFFF),
     navBg: Color(0xEB0B0D15),
   );
 

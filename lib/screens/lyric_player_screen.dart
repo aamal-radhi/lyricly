@@ -1414,22 +1414,22 @@ class _LyricLineBlock extends StatelessWidget {
           Text(
             line.romanization,
             style: GoogleFonts.plusJakartaSans(
-              fontSize: isCompact ? 16.5 : 17.5,
-              fontWeight: FontWeight.w700,
-              height: 1.35,
-              letterSpacing: -0.1,
+              fontSize: isCompact ? 14.5 : 15.5,
+              fontWeight: FontWeight.w400,
+              height: 1.4,
               color: p.romanText,
             ),
           ),
-          if (showEnglish || showArabic) const SizedBox(height: 4),
+          if (showEnglish || showArabic) const SizedBox(height: 3),
         ],
         if (showEnglish) ...[
           Text(
             line.english,
             style: GoogleFonts.plusJakartaSans(
-              fontSize: isCompact ? 14.5 : 15.5,
-              fontWeight: FontWeight.w500,
-              height: 1.45,
+              fontSize: isCompact ? 16 : 17,
+              fontWeight: FontWeight.w700,
+              height: 1.4,
+              letterSpacing: -0.1,
               color: p.englishText,
             ),
           ),
