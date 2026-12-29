@@ -39,6 +39,7 @@ dependencies:
   google_fonts: ^9.0.0
   http: ^1.7.0
   youtube_player_iframe: ^6.0.4
+  web: ^1.1.2
 
 dev_dependencies:
   flutter_test:

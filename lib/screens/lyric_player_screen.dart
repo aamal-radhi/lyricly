@@ -1,15 +1,15 @@
 import 'dart:async';
 
-import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:go_router/go_router.dart';
 import 'package:google_fonts/google_fonts.dart';
-import 'package:youtube_player_iframe/youtube_player_iframe.dart';
 
 import '../models/lyricly_models.dart';
 import '../services/lyricly_repository.dart';
 import '../theme/app_theme.dart';
 import '../widgets/common_widgets.dart';
+import '../widgets/lyricly_video_player.dart';
 
 class LyricPlayerScreen extends StatefulWidget {
   const LyricPlayerScreen({super.key, this.songId});
@@ -25,11 +25,12 @@ class _LyricPlayerScreenState extends State<LyricPlayerScreen>
   Song? _song;
   Song get _activeSong => _song!;
 
-  YoutubePlayerController? _ytController;
-  StreamSubscription<YoutubeVideoState>? _ytStateSub;
-  StreamSubscription<YoutubePlayerValue>? _ytValueSub;
+  LyriclyVideoController? _videoController;
+  StreamSubscription<double>? _posSub;
+  StreamSubscription<bool>? _playingSub;
+  StreamSubscription<String?>? _errorSub;
   String? _loadedYoutubeId;
-  YoutubeError _playerError = YoutubeError.none;
+  String? _playerError;
   bool _isVideoPlaying = false;
 
   // Language toggles (at least one must always stay ON)
@@ -47,11 +48,17 @@ class _LyricPlayerScreenState extends State<LyricPlayerScreen>
   double _currentPosition = 0.0;
   bool _hasStartedPlayback = false;
   Timer? _fallbackTimer;
+
   final ScrollController _lyricsScrollController = ScrollController();
+  final GlobalKey _lyricsViewportKey = GlobalKey();
   final Map<int, GlobalKey> _sectionKeys = {};
+  final Map<String, GlobalKey> _lineKeys = {};
   int? _lastActiveSectionNumber;
+  int? _lastActiveLineIndex;
   bool _autoScrollEnabled = true;
   bool _autoScrollPausedByUser = false;
+  bool _isProgrammaticScroll = false;
+  Timer? _programmaticGuardTimer;
 
   int get _activeLanguageCount =>
       (_showArabic ? 1 : 0) + (_showRoman ? 1 : 0) + (_showEnglish ? 1 : 0);
@@ -98,10 +105,12 @@ class _LyricPlayerScreenState extends State<LyricPlayerScreen>
       } else {
         _song = updated;
         _sectionKeys.clear();
+        _lineKeys.clear();
         _lastActiveSectionNumber = null;
+        _lastActiveLineIndex = null;
       }
       if (!catalog.isLoading || _isValidYoutubeId(updated.youtubeId)) {
-        _syncYoutubeController(updated);
+        _syncVideoController(updated);
       }
     }
   }
@@ -116,9 +125,9 @@ class _LyricPlayerScreenState extends State<LyricPlayerScreen>
       catalog.setLastSongId(updated.id);
       setState(() => _resetSongState(updated));
       if (!catalog.isLoading || _isValidYoutubeId(updated.youtubeId)) {
-        _syncYoutubeController(updated);
+        _syncVideoController(updated);
       } else {
-        _disposeYoutubeController();
+        _disposeVideoController();
       }
     }
   }
@@ -128,87 +137,79 @@ class _LyricPlayerScreenState extends State<LyricPlayerScreen>
     _isFallbackPlaying = false;
     _isVideoPlaying = false;
     _hasStartedPlayback = false;
-    _playerError = YoutubeError.none;
+    _playerError = null;
     _currentPosition = 0.0;
     _lastActiveSectionNumber = null;
+    _lastActiveLineIndex = null;
     _autoScrollPausedByUser = false;
     _sectionKeys.clear();
+    _lineKeys.clear();
     if (_lyricsScrollController.hasClients) {
       _lyricsScrollController.jumpTo(0);
     }
   }
 
-  void _syncYoutubeController(Song song) {
+  void _syncVideoController(Song song) {
     final id = song.youtubeId.trim();
     if (!_isValidYoutubeId(id)) {
-      _disposeYoutubeController();
+      _disposeVideoController();
       return;
     }
 
-    if (_ytController != null && _loadedYoutubeId == id) {
+    if (_videoController != null && _loadedYoutubeId == id) {
       return;
     }
 
-    // Recreate controller cleanly per video ID so the embed starts directly
-    // on the new track with no stale frame or position bleed from the last song.
-    _disposeYoutubeController();
+    _disposeVideoController();
     _loadedYoutubeId = id;
-    _playerError = YoutubeError.none;
+    _playerError = null;
 
-    final controller = YoutubePlayerController.fromVideoId(
-      videoId: id,
-      autoPlay: false,
-      params: const YoutubePlayerParams(
-        showControls: true,
-        showFullscreenButton: true,
-        playsInline: true,
-        mute: false,
-        strictRelatedVideos: true,
-        enableCaption: false,
-        showVideoAnnotations: false,
-        privacyEnhancedMode: false,
-        origin: kIsWeb ? null : 'https://www.youtube.com',
-        videoStateUpdateInterval: 250,
-      ),
-    );
-    _ytController = controller;
+    final controller = LyriclyVideoController(videoId: id);
+    _videoController = controller;
 
-    _ytStateSub = controller.videoStateStream.listen((state) {
+    _posSub = controller.positionStream.listen((pos) {
       if (!mounted) return;
-      final pos = state.position.inMilliseconds / 1000.0;
-      if ((pos - _currentPosition).abs() >= 0.15) {
+      if ((pos - _currentPosition).abs() >= 0.1 || !_hasStartedPlayback) {
         setState(() {
           _currentPosition = pos;
-          _hasStartedPlayback = true;
+          if (pos > 0.05 || _isVideoPlaying) {
+            _hasStartedPlayback = true;
+          }
         });
         _maybeAutoScroll(pos);
       }
     });
 
-    _ytValueSub = controller.stream.listen((value) {
+    _playingSub = controller.playingStream.listen((playing) {
       if (!mounted) return;
-      final playing = value.playerState == PlayerState.playing;
-      final error = value.error;
-      if (playing != _isVideoPlaying || error != _playerError) {
+      if (playing != _isVideoPlaying) {
         setState(() {
           _isVideoPlaying = playing;
           if (playing) _hasStartedPlayback = true;
-          _playerError = error;
         });
         if (playing) {
-          _maybeAutoScroll(_currentPosition);
+          _maybeAutoScroll(_currentPosition, force: true);
         }
+      }
+    });
+
+    _errorSub = controller.errorStream.listen((err) {
+      if (!mounted) return;
+      if (err != _playerError) {
+        setState(() => _playerError = err);
       }
     });
   }
 
-  void _disposeYoutubeController() {
-    _ytStateSub?.cancel();
-    _ytStateSub = null;
-    _ytValueSub?.cancel();
-    _ytValueSub = null;
-    _ytController?.close();
-    _ytController = null;
+  void _disposeVideoController() {
+    _posSub?.cancel();
+    _posSub = null;
+    _playingSub?.cancel();
+    _playingSub = null;
+    _errorSub?.cancel();
+    _errorSub = null;
+    _videoController?.dispose();
+    _videoController = null;
     _loadedYoutubeId = null;
   }
 
@@ -216,9 +217,10 @@ class _LyricPlayerScreenState extends State<LyricPlayerScreen>
   void dispose() {
     _stopFallbackTimer();
     _langHintTimer?.cancel();
+    _programmaticGuardTimer?.cancel();
     _nudgeController.dispose();
     _lyricsScrollController.dispose();
-    _disposeYoutubeController();
+    _disposeVideoController();
     super.dispose();
   }
 
@@ -240,6 +242,18 @@ class _LyricPlayerScreenState extends State<LyricPlayerScreen>
     return null;
   }
 
+  int _computeActiveLineIndex(LyricSection section, double position) {
+    if (section.lines.isEmpty) return 0;
+    final duration = (section.endSeconds - section.startSeconds).clamp(1, 9999);
+    final progress = ((position - section.startSeconds) / duration).clamp(
+      0.0,
+      0.9999,
+    );
+    return (progress * section.lines.length)
+        .floor()
+        .clamp(0, section.lines.length - 1);
+  }
+
   LyricSection? _findNextSection(double position) {
     final sections = _song?.sections ?? const [];
     for (final s in sections) {
@@ -248,25 +262,108 @@ class _LyricPlayerScreenState extends State<LyricPlayerScreen>
     return null;
   }
 
+  /// Smoothly scrolls the active section (or active line within a tall section)
+  /// into view using exact RenderBox coordinates relative to the viewport.
+  void _scrollWidgetKeyToViewport(
+    GlobalKey targetKey, {
+    double topInset = 10.0,
+    bool onlyIfNearBottom = false,
+  }) {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || !_lyricsScrollController.hasClients) return;
+      final targetCtx = targetKey.currentContext;
+      final viewportCtx = _lyricsViewportKey.currentContext;
+      if (targetCtx == null || viewportCtx == null) return;
+
+      final targetBox = targetCtx.findRenderObject() as RenderBox?;
+      final viewportBox = viewportCtx.findRenderObject() as RenderBox?;
+      if (targetBox == null ||
+          viewportBox == null ||
+          !targetBox.hasSize ||
+          !viewportBox.hasSize) {
+        return;
+      }
+
+      final viewportTop = viewportBox.localToGlobal(Offset.zero).dy;
+      final viewportHeight = viewportBox.size.height;
+      final targetTop = targetBox.localToGlobal(Offset.zero).dy;
+      final targetBottom = targetTop + targetBox.size.height;
+      final relativeTop = targetTop - viewportTop;
+      final relativeBottom = targetBottom - viewportTop;
+
+      if (onlyIfNearBottom) {
+        // Keep scrolling smooth: only advance when the active line goes past
+        // the lower third or above the top edge of the lyrics viewport.
+        final isComfortablyVisible =
+            relativeTop >= 8 && relativeBottom <= viewportHeight * 0.78;
+        if (isComfortablyVisible) return;
+      }
+
+      final desiredOffset =
+          (_lyricsScrollController.offset + relativeTop - topInset).clamp(
+            0.0,
+            _lyricsScrollController.position.maxScrollExtent,
+          );
+
+      if ((desiredOffset - _lyricsScrollController.offset).abs() < 4) return;
+
+      _isProgrammaticScroll = true;
+      _programmaticGuardTimer?.cancel();
+      _lyricsScrollController
+          .animateTo(
+            desiredOffset,
+            duration: const Duration(milliseconds: 420),
+            curve: Curves.easeOutCubic,
+          )
+          .whenComplete(() {
+            _programmaticGuardTimer?.cancel();
+            _programmaticGuardTimer = Timer(
+              const Duration(milliseconds: 120),
+              () => _isProgrammaticScroll = false,
+            );
+          });
+    });
+  }
+
   void _maybeAutoScroll(double position, {bool force = false}) {
     if (!force && (!_autoScrollEnabled || _autoScrollPausedByUser)) return;
     final active = _findActiveSection(position);
     if (active == null) return;
-    if (!force && active.number == _lastActiveSectionNumber) return;
+
+    final lineIdx = _computeActiveLineIndex(active, position);
+    final sectionChanged = active.number != _lastActiveSectionNumber;
+    final lineChanged = lineIdx != _lastActiveLineIndex;
+
+    if (!force && !sectionChanged && !lineChanged) return;
 
     _lastActiveSectionNumber = active.number;
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted) return;
-      final ctx = _sectionKeys[active.number]?.currentContext;
-      if (ctx != null) {
-        Scrollable.ensureVisible(
-          ctx,
-          duration: const Duration(milliseconds: 420),
-          curve: Curves.easeOutCubic,
-          alignment: 0.14,
-        );
+    _lastActiveLineIndex = lineIdx;
+
+    if (force || sectionChanged) {
+      // Align the top of the active SECTION card right near the top of the
+      // lyrics pane — even when the card is taller than the mobile screen.
+      final sectionKey = _sectionKeys[active.number];
+      if (sectionKey != null) {
+        _scrollWidgetKeyToViewport(sectionKey, topInset: 10);
       }
-    });
+      return;
+    }
+
+    // Within a tall section, smoothly follow the active line so later lines
+    // never stay hidden below the fold on mobile screens.
+    final lineKey = _lineKeys['${active.number}_$lineIdx'];
+    if (lineKey != null) {
+      final viewportHeight =
+          (_lyricsViewportKey.currentContext?.findRenderObject() as RenderBox?)
+              ?.size
+              .height ??
+          360;
+      _scrollWidgetKeyToViewport(
+        lineKey,
+        topInset: (viewportHeight * 0.24).clamp(24.0, 96.0),
+        onlyIfNearBottom: true,
+      );
+    }
   }
 
   void _resyncScroll() {
@@ -311,9 +408,8 @@ class _LyricPlayerScreenState extends State<LyricPlayerScreen>
     });
     _maybeAutoScroll(target, force: true);
 
-    if (_ytController != null && _hasValidYoutubeId) {
-      _ytController!.seekTo(seconds: target, allowSeekAhead: true);
-      _ytController!.playVideo();
+    if (_videoController != null && _hasValidYoutubeId) {
+      _videoController!.seekTo(target, play: true);
       return;
     }
 
@@ -451,8 +547,6 @@ class _LyricPlayerScreenState extends State<LyricPlayerScreen>
               );
             }
 
-            // Cap video height on very short mobile browser viewports so lyrics
-            // always remain readable right below the sticky player.
             final maxVideoHeight = (constraints.maxHeight * 0.36).clamp(
               150.0,
               240.0,
@@ -494,7 +588,7 @@ class _LyricPlayerScreenState extends State<LyricPlayerScreen>
     Widget mediaBox;
     if (showLoadingState) {
       mediaBox = _buildLoadingStage(context);
-    } else if (_ytController != null && _hasValidYoutubeId) {
+    } else if (_videoController != null && _hasValidYoutubeId) {
       mediaBox = ClipRRect(
         borderRadius: BorderRadius.circular(isCompact ? 16 : 22),
         child: DecoratedBox(
@@ -503,9 +597,9 @@ class _LyricPlayerScreenState extends State<LyricPlayerScreen>
             borderRadius: BorderRadius.circular(isCompact ? 16 : 22),
             border: Border.all(color: p.border),
           ),
-          child: YoutubePlayer(
+          child: LyriclyVideoPlayer(
             key: ValueKey(_loadedYoutubeId),
-            controller: _ytController!,
+            controller: _videoController!,
             aspectRatio: 16 / 9,
           ),
         ),
@@ -536,7 +630,7 @@ class _LyricPlayerScreenState extends State<LyricPlayerScreen>
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         mediaBox,
-        if (_playerError != YoutubeError.none) ...[
+        if (_playerError != null) ...[
           const SizedBox(height: 8),
           Container(
             padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
@@ -749,6 +843,9 @@ class _LyricPlayerScreenState extends State<LyricPlayerScreen>
     final p = context.palette;
     final activeSection =
         _hasStartedPlayback ? _findActiveSection(_currentPosition) : null;
+    final activeLineIdx = activeSection != null
+        ? _computeActiveLineIndex(activeSection, _currentPosition)
+        : null;
     final nextSection =
         _hasStartedPlayback && activeSection == null
             ? _findNextSection(_currentPosition)
@@ -883,12 +980,25 @@ class _LyricPlayerScreenState extends State<LyricPlayerScreen>
                         ),
                         SizedBox(height: isCompact ? 10 : 14),
                         for (int i = 0; i < section.lines.length; i++) ...[
-                          _LyricLineBlock(
-                            line: section.lines[i],
-                            showArabic: _showArabic,
-                            showRoman: _showRoman,
-                            showEnglish: _showEnglish,
-                            isCompact: isCompact,
+                          AnimatedOpacity(
+                            key: _lineKeys.putIfAbsent(
+                              '${section.number}_$i',
+                              GlobalKey.new,
+                            ),
+                            duration: const Duration(milliseconds: 220),
+                            opacity: isActive &&
+                                    isPlayingNow &&
+                                    activeLineIdx != null &&
+                                    activeLineIdx != i
+                                ? 0.72
+                                : 1.0,
+                            child: _LyricLineBlock(
+                              line: section.lines[i],
+                              showArabic: _showArabic,
+                              showRoman: _showRoman,
+                              showEnglish: _showEnglish,
+                              isCompact: isCompact,
+                            ),
                           ),
                           if (i < section.lines.length - 1)
                             SizedBox(height: isCompact ? 10 : 14),
@@ -951,13 +1061,13 @@ class _LyricPlayerScreenState extends State<LyricPlayerScreen>
         ),
         SizedBox(height: isCompact ? 10 : 14),
         Expanded(
+          key: _lyricsViewportKey,
           child: Stack(
             children: [
-              NotificationListener<ScrollNotification>(
+              NotificationListener<UserScrollNotification>(
                 onNotification: (notification) {
-                  // Only pause auto-scroll when the user actively drags the list
-                  if (notification is ScrollStartNotification &&
-                      notification.dragDetails != null &&
+                  if (!_isProgrammaticScroll &&
+                      notification.direction != ScrollDirection.idle &&
                       _autoScrollEnabled &&
                       !_autoScrollPausedByUser &&
                       _hasStartedPlayback) {
@@ -980,9 +1090,6 @@ class _LyricPlayerScreenState extends State<LyricPlayerScreen>
                       stops: [0.0, 0.03, 0.94, 1.0],
                     ).createShader(bounds);
                   },
-                  // SingleChildScrollView + Column guarantees EVERY section key
-                  // stays mounted so Scrollable.ensureVisible always works even
-                  // when jumping from Section 1 straight to Section 22.
                   child: SingleChildScrollView(
                     controller: _lyricsScrollController,
                     padding: EdgeInsets.only(
