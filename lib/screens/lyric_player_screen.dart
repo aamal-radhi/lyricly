@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:go_router/go_router.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:youtube_player_iframe/youtube_player_iframe.dart';
 
@@ -65,7 +66,9 @@ class _LyricPlayerScreenState extends State<LyricPlayerScreen> {
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    final updated = CatalogScope.of(context).songById(widget.songId);
+    final catalog = CatalogScope.of(context);
+    final updated = catalog.songById(widget.songId);
+    catalog.setLastSongId(updated.id);
     if (_song == null ||
         _song!.id != updated.id ||
         _song!.sections.length != updated.sections.length ||
@@ -74,6 +77,7 @@ class _LyricPlayerScreenState extends State<LyricPlayerScreen> {
       _currentSeconds = _song!.sections.isNotEmpty
           ? _song!.sections.first.startSeconds
           : 0;
+      _lastActiveSectionNumber = null;
       _syncYoutubeController(updated);
     }
   }
@@ -83,10 +87,13 @@ class _LyricPlayerScreenState extends State<LyricPlayerScreen> {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.songId != widget.songId) {
       _stopFallbackTimer();
-      final updated = CatalogScope.of(context).songById(widget.songId);
+      final catalog = CatalogScope.of(context);
+      final updated = catalog.songById(widget.songId);
+      catalog.setLastSongId(updated.id);
       setState(() {
         _song = updated;
         _isPlaying = false;
+        _lastActiveSectionNumber = null;
         _currentSeconds = updated.sections.isNotEmpty
             ? updated.sections.first.startSeconds
             : 0;
@@ -215,6 +222,17 @@ class _LyricPlayerScreenState extends State<LyricPlayerScreen> {
       child: Scaffold(
         backgroundColor: Colors.transparent,
         appBar: AppBar(
+          leading: IconButton(
+            tooltip: 'Back',
+            icon: Icon(Icons.arrow_back_rounded, color: p.textPrimary),
+            onPressed: () {
+              if (context.canPop()) {
+                context.pop();
+              } else {
+                context.go('/');
+              }
+            },
+          ),
           centerTitle: true,
           title: Column(
             children: [
@@ -266,13 +284,18 @@ class _LyricPlayerScreenState extends State<LyricPlayerScreen> {
               );
             }
 
-            return ListView(
-              padding: const EdgeInsets.fromLTRB(16, 8, 16, 28),
-              children: [
-                _buildPlayerPane(context),
-                const SizedBox(height: 20),
-                _buildLyricsPane(context, scrollable: false),
-              ],
+            return Padding(
+              padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  _buildPlayerPane(context),
+                  const SizedBox(height: 14),
+                  Expanded(
+                    child: _buildLyricsPane(context, scrollable: true),
+                  ),
+                ],
+              ),
             );
           },
         ),
@@ -442,17 +465,26 @@ class _LyricPlayerScreenState extends State<LyricPlayerScreen> {
               _LangTogglePill(
                 label: 'عربي',
                 isSelected: _showArabic,
-                onTap: () => setState(() => _showArabic = !_showArabic),
+                onTap: () {
+                  if (_showArabic && !_showRoman && !_showEnglish) return;
+                  setState(() => _showArabic = !_showArabic);
+                },
               ),
               _LangTogglePill(
                 label: 'Romanization',
                 isSelected: _showRoman,
-                onTap: () => setState(() => _showRoman = !_showRoman),
+                onTap: () {
+                  if (_showRoman && !_showArabic && !_showEnglish) return;
+                  setState(() => _showRoman = !_showRoman);
+                },
               ),
               _LangTogglePill(
                 label: 'English',
                 isSelected: _showEnglish,
-                onTap: () => setState(() => _showEnglish = !_showEnglish),
+                onTap: () {
+                  if (_showEnglish && !_showArabic && !_showRoman) return;
+                  setState(() => _showEnglish = !_showEnglish);
+                },
               ),
             ],
           ),

@@ -5,6 +5,7 @@ import 'screens/artist_profile_screen.dart';
 import 'screens/home_screen.dart';
 import 'screens/lyric_player_screen.dart';
 import 'screens/search_screen.dart';
+import 'services/lyricly_repository.dart';
 import 'theme/app_theme.dart';
 
 final appRouter = GoRouter(
@@ -40,7 +41,10 @@ final appRouter = GoRouter(
                       icon: Icons.lyrics_rounded,
                       label: 'Player',
                       isSelected: isPlayer,
-                      onTap: () => context.go('/lyricPlayer?songId=1'),
+                      onTap: () {
+                        final lastId = CatalogScope.of(context).lastSongId;
+                        context.go('/lyricPlayer?songId=$lastId');
+                      },
                     ),
                   ],
                 ),

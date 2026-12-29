@@ -24,12 +24,19 @@ class CatalogController extends ChangeNotifier {
   bool _isLoading = false;
   bool _isLive = false;
   String? _error;
+  String _lastSongId = '1';
 
   List<Song> get songs => _songs;
   List<Artist> get artists => _artists;
   bool get isLoading => _isLoading;
   bool get isLive => _isLive;
   String? get error => _error;
+  String get lastSongId => _lastSongId;
+
+  void setLastSongId(String id) {
+    if (_lastSongId == id || id.isEmpty) return;
+    _lastSongId = id;
+  }
 
   Song get featuredSong => _songs.firstWhere(
         (s) => s.isFeatured,
