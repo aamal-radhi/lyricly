@@ -76,7 +76,7 @@ class LyriclyPalette extends ThemeExtension<LyriclyPalette> {
 
   static const light = LyriclyPalette(
     background: Color(0xFFF5F6FB),
-    glow: Color(0x216366F1), // rgba(99, 102, 241, 0.13)
+    glow: Color(0x106366F1), // subtle 6% indigo glow for consistent light-mode surfaces
     surface: Color(0xFFFFFFFF),
     surfaceElevated: Color(0xFFFFFFFF),
     border: Color(0xFFE2E6F3),

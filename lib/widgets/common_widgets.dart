@@ -78,9 +78,9 @@ class LyriclyCard extends StatelessWidget {
             ]
           : [
               BoxShadow(
-                color: const Color(0xFF4F46E5).withValues(alpha: 0.06),
-                blurRadius: 18,
-                offset: const Offset(0, 8),
+                color: const Color(0xFF0F172A).withValues(alpha: 0.05),
+                blurRadius: 16,
+                offset: const Offset(0, 6),
               ),
             ],
     );
@@ -113,7 +113,7 @@ class LyriclyCard extends StatelessWidget {
   }
 }
 
-/// Generated gradient album artwork that looks crisp across web, Android, and iOS offline.
+/// Album cover artwork with a consistent neutral shadow across all cards.
 class AlbumArtwork extends StatelessWidget {
   const AlbumArtwork({
     super.key,
@@ -128,6 +128,8 @@ class AlbumArtwork extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final p = context.palette;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
     final primary = Color(song.accentHex);
     final secondary = Color(song.secondaryHex);
 
@@ -143,11 +145,17 @@ class AlbumArtwork extends StatelessWidget {
           end: Alignment.bottomRight,
           colors: [primary, secondary],
         ),
+        border: Border.all(
+          color: p.border,
+          width: 0.8,
+        ),
         boxShadow: [
           BoxShadow(
-            color: primary.withValues(alpha: 0.28),
-            blurRadius: 14,
-            offset: const Offset(0, 6),
+            color: isDark
+                ? Colors.black.withValues(alpha: 0.32)
+                : const Color(0xFF0F172A).withValues(alpha: 0.10),
+            blurRadius: 10,
+            offset: const Offset(0, 4),
           ),
         ],
       ),
