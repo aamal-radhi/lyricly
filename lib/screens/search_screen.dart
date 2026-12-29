@@ -41,28 +41,68 @@ class _SearchScreenState extends State<SearchScreen> {
       child: Scaffold(
         backgroundColor: Colors.transparent,
         appBar: AppBar(
-          title: TextField(
-            controller: _controller,
-            autofocus: true,
-            style: GoogleFonts.plusJakartaSans(color: p.textPrimary),
-            decoration: InputDecoration(
-              hintText: 'Search songs, albums, lyricists...',
-              hintStyle: GoogleFonts.plusJakartaSans(color: p.textMuted),
-              border: InputBorder.none,
+          toolbarHeight: 58,
+          titleSpacing: 4,
+          title: Container(
+            height: 40,
+            decoration: BoxDecoration(
+              color: p.surfaceElevated,
+              borderRadius: BorderRadius.circular(999),
+              border: Border.all(color: p.border),
             ),
-            onChanged: (value) => setState(() => _query = value),
+            padding: const EdgeInsets.symmetric(horizontal: 14),
+            alignment: Alignment.center,
+            child: Row(
+              children: [
+                Icon(Icons.search_rounded, size: 18, color: p.textSecondary),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: TextField(
+                    controller: _controller,
+                    autofocus: true,
+                    style: GoogleFonts.plusJakartaSans(
+                      fontSize: 14,
+                      color: p.textPrimary,
+                    ),
+                    decoration: InputDecoration(
+                      isDense: true,
+                      hintText: 'Search songs, albums, lyricists...',
+                      hintStyle: GoogleFonts.plusJakartaSans(
+                        fontSize: 14,
+                        color: p.textSecondary,
+                      ),
+                      border: InputBorder.none,
+                      contentPadding: EdgeInsets.zero,
+                    ),
+                    onChanged: (value) => setState(() => _query = value),
+                  ),
+                ),
+                if (_query.isNotEmpty)
+                  IconButton(
+                    tooltip: 'Clear search',
+                    visualDensity: VisualDensity.compact,
+                    padding: EdgeInsets.zero,
+                    constraints: const BoxConstraints(
+                      minWidth: 28,
+                      minHeight: 28,
+                    ),
+                    onPressed: () {
+                      _controller.clear();
+                      setState(() => _query = '');
+                    },
+                    icon: Icon(
+                      Icons.close_rounded,
+                      size: 18,
+                      color: p.textSecondary,
+                    ),
+                  ),
+              ],
+            ),
           ),
-          actions: [
-            if (_query.isNotEmpty)
-              IconButton(
-                onPressed: () {
-                  _controller.clear();
-                  setState(() => _query = '');
-                },
-                icon: Icon(Icons.close_rounded, color: p.textSecondary),
-              ),
-            const ThemeToggleButton(),
-            const SizedBox(width: 16),
+          actions: const [
+            SizedBox(width: 8),
+            ThemeToggleButton(),
+            SizedBox(width: 14),
           ],
         ),
         body: Center(

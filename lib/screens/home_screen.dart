@@ -18,10 +18,14 @@ class HomeScreen extends StatelessWidget {
     final recentSongs = catalog.recentSearchSongs;
     final artist = catalog.artists.first;
 
+    final size = MediaQuery.sizeOf(context);
+    final isShortLandscape = size.width >= 560 && size.height < 500;
+
     return AmbientBackdrop(
       child: Scaffold(
         backgroundColor: Colors.transparent,
         appBar: AppBar(
+          toolbarHeight: isShortLandscape ? 46 : 56,
           title: Row(
             children: [
               Container(
@@ -61,12 +65,17 @@ class HomeScreen extends StatelessWidget {
           child: ConstrainedBox(
             constraints: const BoxConstraints(maxWidth: 1040),
             child: ListView(
-              padding: const EdgeInsets.fromLTRB(20, 12, 20, 28),
+              padding: EdgeInsets.fromLTRB(
+                20,
+                isShortLandscape ? 8 : 12,
+                20,
+                28,
+              ),
               children: [
                 // Featured Hero Card
                 LyriclyCard(
-                  borderRadius: 24,
-                  padding: const EdgeInsets.all(22),
+                  borderRadius: isShortLandscape ? 20 : 24,
+                  padding: EdgeInsets.all(isShortLandscape ? 16 : 22),
                   onTap: () => context.push('/lyricPlayer?songId=${featured.id}'),
                   child: Row(
                     children: [
@@ -93,11 +102,11 @@ class HomeScreen extends StatelessWidget {
                                 ),
                               ),
                             ),
-                            const SizedBox(height: 12),
+                            SizedBox(height: isShortLandscape ? 8 : 12),
                             Text(
                               featured.title,
                               style: GoogleFonts.plusJakartaSans(
-                                fontSize: 28,
+                                fontSize: isShortLandscape ? 22 : 28,
                                 fontWeight: FontWeight.w800,
                                 letterSpacing: -0.5,
                                 color: p.textPrimary,
@@ -107,21 +116,21 @@ class HomeScreen extends StatelessWidget {
                             Text(
                               '${featured.album}  •  ${featured.artistName}',
                               style: GoogleFonts.plusJakartaSans(
-                                fontSize: 14,
+                                fontSize: isShortLandscape ? 13 : 14,
                                 fontWeight: FontWeight.w500,
                                 color: p.textSecondary,
                               ),
                             ),
-                            const SizedBox(height: 18),
+                            SizedBox(height: isShortLandscape ? 12 : 18),
                             FilledButton.icon(
                               onPressed: () => context
                                   .push('/lyricPlayer?songId=${featured.id}'),
                               style: FilledButton.styleFrom(
                                 backgroundColor: p.activePillBg,
                                 foregroundColor: p.activePillFg,
-                                padding: const EdgeInsets.symmetric(
+                                padding: EdgeInsets.symmetric(
                                   horizontal: 18,
-                                  vertical: 12,
+                                  vertical: isShortLandscape ? 9 : 12,
                                 ),
                                 shape: const StadiumBorder(),
                               ),
@@ -138,12 +147,16 @@ class HomeScreen extends StatelessWidget {
                         ),
                       ),
                       const SizedBox(width: 20),
-                      AlbumArtwork(song: featured, size: 116, borderRadius: 20),
+                      AlbumArtwork(
+                        song: featured,
+                        size: isShortLandscape ? 92 : 116,
+                        borderRadius: isShortLandscape ? 16 : 20,
+                      ),
                     ],
                   ),
                 ),
 
-                const SizedBox(height: 30),
+                SizedBox(height: isShortLandscape ? 20 : 30),
 
                 // Trending Today
                 Text(
@@ -155,10 +168,11 @@ class HomeScreen extends StatelessWidget {
                     color: p.textPrimary,
                   ),
                 ),
-                const SizedBox(height: 14),
+                const SizedBox(height: 10),
                 SizedBox(
-                  height: 214,
+                  height: 226,
                   child: ListView.separated(
+                    padding: const EdgeInsets.symmetric(vertical: 6),
                     scrollDirection: Axis.horizontal,
                     itemCount: trending.length,
                     separatorBuilder: (_, _) => const SizedBox(width: 14),

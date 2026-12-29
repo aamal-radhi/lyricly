@@ -16,6 +16,8 @@ final appRouter = GoRouter(
         final location = state.uri.path;
         final isPlayer = location.startsWith('/lyricPlayer');
         final p = context.palette;
+        final size = MediaQuery.sizeOf(context);
+        final isShortLandscape = size.width > size.height && size.height < 500;
 
         return Scaffold(
           body: child,
@@ -27,7 +29,7 @@ final appRouter = GoRouter(
             child: SafeArea(
               top: false,
               child: SizedBox(
-                height: 62,
+                height: isShortLandscape ? 46 : 62,
                 child: Row(
                   mainAxisAlignment: MainAxisAlignment.spaceEvenly,
                   children: [
@@ -35,12 +37,14 @@ final appRouter = GoRouter(
                       icon: Icons.home_rounded,
                       label: 'Home',
                       isSelected: !isPlayer,
+                      isCompact: isShortLandscape,
                       onTap: () => context.go('/'),
                     ),
                     _NavTabButton(
                       icon: Icons.lyrics_rounded,
                       label: 'Player',
                       isSelected: isPlayer,
+                      isCompact: isShortLandscape,
                       onTap: () {
                         final lastId = CatalogScope.of(context).lastSongId;
                         context.go('/lyricPlayer?songId=$lastId');
@@ -87,12 +91,14 @@ class _NavTabButton extends StatelessWidget {
     required this.icon,
     required this.label,
     required this.isSelected,
+    required this.isCompact,
     required this.onTap,
   });
 
   final IconData icon;
   final String label;
   final bool isSelected;
+  final bool isCompact;
   final VoidCallback onTap;
 
   @override
@@ -105,26 +111,46 @@ class _NavTabButton extends StatelessWidget {
       onTap: onTap,
       child: AnimatedContainer(
         duration: const Duration(milliseconds: 200),
-        padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 8),
+        padding: isCompact
+            ? const EdgeInsets.symmetric(horizontal: 20, vertical: 6)
+            : const EdgeInsets.symmetric(horizontal: 24, vertical: 8),
         decoration: BoxDecoration(
           color: isSelected ? p.accentSoft : Colors.transparent,
           borderRadius: BorderRadius.circular(16),
         ),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(icon, size: 22, color: fg),
-            const SizedBox(height: 2),
-            Text(
-              label,
-              style: TextStyle(
-                fontSize: 11,
-                fontWeight: isSelected ? FontWeight.w700 : FontWeight.w500,
-                color: fg,
+        child: isCompact
+            ? Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(icon, size: 18, color: fg),
+                  const SizedBox(width: 6),
+                  Text(
+                    label,
+                    style: TextStyle(
+                      fontSize: 12,
+                      fontWeight:
+                          isSelected ? FontWeight.w700 : FontWeight.w500,
+                      color: fg,
+                    ),
+                  ),
+                ],
+              )
+            : Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(icon, size: 22, color: fg),
+                  const SizedBox(height: 2),
+                  Text(
+                    label,
+                    style: TextStyle(
+                      fontSize: 11,
+                      fontWeight:
+                          isSelected ? FontWeight.w700 : FontWeight.w500,
+                      color: fg,
+                    ),
+                  ),
+                ],
               ),
-            ),
-          ],
-        ),
       ),
     );
   }

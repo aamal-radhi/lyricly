@@ -17,11 +17,73 @@ class ArtistProfileScreen extends StatelessWidget {
     final catalog = CatalogScope.of(context);
     final artist = catalog.artistById(artistId);
     final tracks = catalog.songsByArtist(artist.id);
+    final size = MediaQuery.sizeOf(context);
+    final isShortLandscape = size.width >= 560 && size.height < 500;
+
+    final avatarSize = isShortLandscape ? 72.0 : 112.0;
+    final avatarWidget = Container(
+      width: avatarSize,
+      height: avatarSize,
+      decoration: BoxDecoration(
+        shape: BoxShape.circle,
+        gradient: const LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [
+            Color(0xFF334155),
+            Color(0xFF0F172A),
+          ],
+        ),
+        border: Border.all(
+          color: p.accent.withValues(alpha: 0.6),
+          width: 2.5,
+        ),
+        boxShadow: [
+          BoxShadow(
+            color: p.accent.withValues(alpha: 0.22),
+            blurRadius: 16,
+            offset: const Offset(0, 6),
+          ),
+        ],
+      ),
+      alignment: Alignment.center,
+      child: Text(
+        artist.initials,
+        style: GoogleFonts.plusJakartaSans(
+          fontSize: isShortLandscape ? 24 : 34,
+          fontWeight: FontWeight.w800,
+          color: Colors.white,
+        ),
+      ),
+    );
+
+    final badgeWidget = Container(
+      padding: const EdgeInsets.symmetric(
+        horizontal: 12,
+        vertical: 4,
+      ),
+      decoration: BoxDecoration(
+        color: p.accentSoft,
+        borderRadius: BorderRadius.circular(999),
+        border: Border.all(
+          color: p.accent.withValues(alpha: 0.45),
+        ),
+      ),
+      child: Text(
+        artist.trendingRank,
+        style: GoogleFonts.plusJakartaSans(
+          fontSize: 11.5,
+          fontWeight: FontWeight.w700,
+          color: p.accent,
+        ),
+      ),
+    );
 
     return AmbientBackdrop(
       child: Scaffold(
         backgroundColor: Colors.transparent,
         appBar: AppBar(
+          toolbarHeight: isShortLandscape ? 46 : 56,
           title: Text(artist.name),
           actions: const [
             ThemeToggleButton(),
@@ -32,103 +94,98 @@ class ArtistProfileScreen extends StatelessWidget {
           child: ConstrainedBox(
             constraints: const BoxConstraints(maxWidth: 860),
             child: ListView(
-              padding: const EdgeInsets.fromLTRB(20, 12, 20, 28),
+              padding: EdgeInsets.fromLTRB(
+                20,
+                isShortLandscape ? 8 : 12,
+                20,
+                28,
+              ),
               children: [
                 LyriclyCard(
-                  borderRadius: 24,
-                  padding: const EdgeInsets.all(24),
-                  child: Column(
-                    children: [
-                      Container(
-                        width: 112,
-                        height: 112,
-                        decoration: BoxDecoration(
-                          shape: BoxShape.circle,
-                          gradient: const LinearGradient(
-                            begin: Alignment.topLeft,
-                            end: Alignment.bottomRight,
-                            colors: [
-                              Color(0xFF334155),
-                              Color(0xFF0F172A),
-                            ],
-                          ),
-                          border: Border.all(
-                            color: p.accent.withValues(alpha: 0.6),
-                            width: 2.5,
-                          ),
-                          boxShadow: [
-                            BoxShadow(
-                              color: p.accent.withValues(alpha: 0.25),
-                              blurRadius: 20,
-                              offset: const Offset(0, 8),
+                  borderRadius: isShortLandscape ? 20 : 24,
+                  padding: EdgeInsets.all(isShortLandscape ? 16 : 24),
+                  child: isShortLandscape
+                      ? Row(
+                          children: [
+                            avatarWidget,
+                            const SizedBox(width: 16),
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Row(
+                                    children: [
+                                      Flexible(
+                                        child: Text(
+                                          artist.name,
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: GoogleFonts.plusJakartaSans(
+                                            fontSize: 20,
+                                            fontWeight: FontWeight.w800,
+                                            letterSpacing: -0.3,
+                                            color: p.textPrimary,
+                                          ),
+                                        ),
+                                      ),
+                                      const SizedBox(width: 10),
+                                      badgeWidget,
+                                    ],
+                                  ),
+                                  const SizedBox(height: 6),
+                                  Text(
+                                    artist.bio,
+                                    maxLines: 2,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: GoogleFonts.plusJakartaSans(
+                                      fontSize: 13,
+                                      height: 1.4,
+                                      color: p.textSecondary,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ],
+                        )
+                      : Column(
+                          children: [
+                            avatarWidget,
+                            const SizedBox(height: 14),
+                            badgeWidget,
+                            const SizedBox(height: 14),
+                            Text(
+                              artist.name,
+                              style: GoogleFonts.plusJakartaSans(
+                                fontSize: 26,
+                                fontWeight: FontWeight.w800,
+                                letterSpacing: -0.4,
+                                color: p.textPrimary,
+                              ),
+                            ),
+                            const SizedBox(height: 6),
+                            Text(
+                              artist.bio,
+                              textAlign: TextAlign.center,
+                              style: GoogleFonts.plusJakartaSans(
+                                fontSize: 14,
+                                height: 1.5,
+                                color: p.textSecondary,
+                              ),
                             ),
                           ],
                         ),
-                        alignment: Alignment.center,
-                        child: Text(
-                          artist.initials,
-                          style: GoogleFonts.plusJakartaSans(
-                            fontSize: 34,
-                            fontWeight: FontWeight.w800,
-                            color: Colors.white,
-                          ),
-                        ),
-                      ),
-                      const SizedBox(height: 14),
-                      Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 12,
-                          vertical: 5,
-                        ),
-                        decoration: BoxDecoration(
-                          color: p.accentSoft,
-                          borderRadius: BorderRadius.circular(999),
-                          border: Border.all(
-                            color: p.accent.withValues(alpha: 0.45),
-                          ),
-                        ),
-                        child: Text(
-                          artist.trendingRank,
-                          style: GoogleFonts.plusJakartaSans(
-                            fontSize: 12,
-                            fontWeight: FontWeight.w700,
-                            color: p.accent,
-                          ),
-                        ),
-                      ),
-                      const SizedBox(height: 14),
-                      Text(
-                        artist.name,
-                        style: GoogleFonts.plusJakartaSans(
-                          fontSize: 26,
-                          fontWeight: FontWeight.w800,
-                          letterSpacing: -0.4,
-                          color: p.textPrimary,
-                        ),
-                      ),
-                      const SizedBox(height: 6),
-                      Text(
-                        artist.bio,
-                        textAlign: TextAlign.center,
-                        style: GoogleFonts.plusJakartaSans(
-                          fontSize: 14,
-                          height: 1.5,
-                          color: p.textSecondary,
-                        ),
-                      ),
-                    ],
-                  ),
                 ),
-                const SizedBox(height: 28),
+                SizedBox(height: isShortLandscape ? 18 : 28),
                 Text(
                   'Popular Tracks',
                   style: GoogleFonts.plusJakartaSans(
-                    fontSize: 20,
+                    fontSize: isShortLandscape ? 18 : 20,
                     fontWeight: FontWeight.w800,
                     color: p.textPrimary,
                   ),
                 ),
-                const SizedBox(height: 14),
+                const SizedBox(height: 12),
                 for (final song in tracks) ...[
                   Padding(
                     padding: const EdgeInsets.only(bottom: 12),

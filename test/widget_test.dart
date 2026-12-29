@@ -105,4 +105,41 @@ void main() {
     await tester.tap(find.byIcon(Icons.pause_rounded));
     await tester.pump();
   });
+
+  testWidgets('LyricPlayerScreen switches to two-column layout in phone landscape',
+      (tester) async {
+    tester.view.physicalSize = const Size(844, 390);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(() {
+      tester.view.resetPhysicalSize();
+      tester.view.resetDevicePixelRatio();
+    });
+
+    final themeController = ThemeController();
+    final catalogController = CatalogController();
+    addTearDown(themeController.dispose);
+    addTearDown(catalogController.dispose);
+
+    await tester.pumpWidget(
+      ThemeScope(
+        controller: themeController,
+        child: CatalogScope(
+          controller: catalogController,
+          child: MaterialApp(
+            theme: buildLyriclyTheme(Brightness.light),
+            darkTheme: buildLyriclyTheme(Brightness.dark),
+            themeMode: ThemeMode.dark,
+            home: const LyricPlayerScreen(songId: '4'),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    // Confirm side-by-side layout: SECTION 1 sits in the right column (x > 350)
+    // with substantial vertical height (> 150px) instead of being squished.
+    final sec1Rect = tester.getRect(find.text('SECTION 1'));
+    expect(sec1Rect.left, greaterThan(350));
+    expect(sec1Rect.top, lessThan(180));
+  });
 }

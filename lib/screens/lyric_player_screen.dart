@@ -470,12 +470,17 @@ class _LyricPlayerScreenState extends State<LyricPlayerScreen>
   Widget build(BuildContext context) {
     final p = context.palette;
     final catalog = CatalogScope.of(context);
+    final screenSize = MediaQuery.sizeOf(context);
+    final isShortLandscape =
+        screenSize.width >= 560 &&
+        screenSize.width > screenSize.height &&
+        screenSize.height < 500;
 
     return AmbientBackdrop(
       child: Scaffold(
         backgroundColor: Colors.transparent,
         appBar: AppBar(
-          toolbarHeight: 54,
+          toolbarHeight: isShortLandscape ? 44 : 54,
           leading: IconButton(
             tooltip: 'Back',
             icon: Icon(Icons.arrow_back_rounded, color: p.textPrimary),
@@ -488,31 +493,64 @@ class _LyricPlayerScreenState extends State<LyricPlayerScreen>
             },
           ),
           centerTitle: true,
-          title: Column(
-            children: [
-              Text(
-                _activeSong.title,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: GoogleFonts.plusJakartaSans(
-                  fontSize: 17,
-                  fontWeight: FontWeight.w800,
-                  color: p.textPrimary,
+          title: isShortLandscape
+              ? Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Flexible(
+                      child: Text(
+                        _activeSong.title,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: GoogleFonts.plusJakartaSans(
+                          fontSize: 16,
+                          fontWeight: FontWeight.w800,
+                          color: p.textPrimary,
+                        ),
+                      ),
+                    ),
+                    if (_activeSong.englishTitle.isNotEmpty) ...[
+                      const SizedBox(width: 6),
+                      Flexible(
+                        child: Text(
+                          '(${_activeSong.englishTitle})',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: GoogleFonts.plusJakartaSans(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w500,
+                            color: p.textSecondary,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ],
+                )
+              : Column(
+                  children: [
+                    Text(
+                      _activeSong.title,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: GoogleFonts.plusJakartaSans(
+                        fontSize: 17,
+                        fontWeight: FontWeight.w800,
+                        color: p.textPrimary,
+                      ),
+                    ),
+                    if (_activeSong.englishTitle.isNotEmpty)
+                      Text(
+                        '(${_activeSong.englishTitle})',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: GoogleFonts.plusJakartaSans(
+                          fontSize: 11.5,
+                          fontWeight: FontWeight.w500,
+                          color: p.textSecondary,
+                        ),
+                      ),
+                  ],
                 ),
-              ),
-              if (_activeSong.englishTitle.isNotEmpty)
-                Text(
-                  '(${_activeSong.englishTitle})',
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: GoogleFonts.plusJakartaSans(
-                    fontSize: 11.5,
-                    fontWeight: FontWeight.w500,
-                    color: p.textMuted,
-                  ),
-                ),
-            ],
-          ),
           actions: const [
             ThemeToggleButton(),
             SizedBox(width: 14),
@@ -520,52 +558,72 @@ class _LyricPlayerScreenState extends State<LyricPlayerScreen>
         ),
         body: LayoutBuilder(
           builder: (context, constraints) {
-            final isWide = constraints.maxWidth >= 900;
-            if (isWide) {
-              return Padding(
-                padding: const EdgeInsets.fromLTRB(24, 10, 24, 16),
-                child: Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Expanded(
-                      flex: 5,
-                      child: SingleChildScrollView(
-                        child: _buildPlayerPane(
-                          context,
-                          catalog: catalog,
-                          isCompact: false,
-                        ),
-                      ),
-                    ),
-                    const SizedBox(width: 24),
-                    Expanded(
-                      flex: 6,
-                      child: _buildLyricsPane(context, isCompact: false),
-                    ),
-                  ],
-                ),
+            final isTwoColumn = constraints.maxWidth >= 900 ||
+                (constraints.maxWidth >= 560 &&
+                    constraints.maxWidth > constraints.maxHeight);
+            final compactLandscape = isTwoColumn && constraints.maxHeight < 500;
+            final isCompact = !isTwoColumn || compactLandscape;
+
+            final double maxVideoHeight;
+            if (!isTwoColumn) {
+              maxVideoHeight = (constraints.maxHeight * 0.36).clamp(
+                140.0,
+                240.0,
               );
+            } else if (compactLandscape) {
+              maxVideoHeight = (constraints.maxHeight * 0.64).clamp(
+                130.0,
+                220.0,
+              );
+            } else {
+              maxVideoHeight = double.infinity;
             }
 
-            final maxVideoHeight = (constraints.maxHeight * 0.36).clamp(
-              150.0,
-              240.0,
-            );
+            final horizontalPad = compactLandscape
+                ? 14.0
+                : (isTwoColumn ? 24.0 : 12.0);
+            final topPad = isCompact ? 4.0 : 10.0;
+            final bottomPad = isTwoColumn && !compactLandscape ? 16.0 : 0.0;
+            final gap = compactLandscape ? 14.0 : (isTwoColumn ? 24.0 : 10.0);
 
             return Padding(
-              padding: const EdgeInsets.fromLTRB(12, 4, 12, 0),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
+              padding: EdgeInsets.fromLTRB(
+                horizontalPad,
+                topPad,
+                horizontalPad,
+                bottomPad,
+              ),
+              child: Flex(
+                direction: isTwoColumn ? Axis.horizontal : Axis.vertical,
+                crossAxisAlignment: isTwoColumn
+                    ? CrossAxisAlignment.start
+                    : CrossAxisAlignment.stretch,
                 children: [
-                  _buildPlayerPane(
-                    context,
-                    catalog: catalog,
-                    isCompact: true,
-                    maxVideoHeight: maxVideoHeight,
+                  Flexible(
+                    flex: isTwoColumn ? 5 : 0,
+                    fit: isTwoColumn ? FlexFit.tight : FlexFit.loose,
+                    child: SingleChildScrollView(
+                      physics: isTwoColumn
+                          ? const ClampingScrollPhysics()
+                          : const NeverScrollableScrollPhysics(),
+                      padding: EdgeInsets.only(
+                        bottom: compactLandscape ? 10 : 0,
+                      ),
+                      child: _buildPlayerPane(
+                        context,
+                        catalog: catalog,
+                        isCompact: isCompact,
+                        maxVideoHeight: maxVideoHeight,
+                      ),
+                    ),
                   ),
-                  const SizedBox(height: 10),
+                  SizedBox(
+                    width: isTwoColumn ? gap : 0,
+                    height: isTwoColumn ? 0 : gap,
+                  ),
                   Expanded(
-                    child: _buildLyricsPane(context, isCompact: true),
+                    flex: isTwoColumn ? 6 : 1,
+                    child: _buildLyricsPane(context, isCompact: isCompact),
                   ),
                 ],
               ),
@@ -580,7 +638,7 @@ class _LyricPlayerScreenState extends State<LyricPlayerScreen>
     BuildContext context, {
     required CatalogController catalog,
     required bool isCompact,
-    double? maxVideoHeight,
+    required double maxVideoHeight,
   }) {
     final p = context.palette;
     final showLoadingState = catalog.isLoading && !_hasValidYoutubeId;
@@ -608,17 +666,17 @@ class _LyricPlayerScreenState extends State<LyricPlayerScreen>
       mediaBox = _buildFallbackStage(context, isCompact: isCompact);
     }
 
-    if (maxVideoHeight != null) {
-      mediaBox = Center(
-        child: ConstrainedBox(
-          constraints: BoxConstraints(maxHeight: maxVideoHeight),
-          child: AspectRatio(
-            aspectRatio: 16 / 9,
-            child: mediaBox,
-          ),
+    // Keep Center -> ConstrainedBox -> AspectRatio permanently in the tree so
+    // rotating between portrait and landscape never reparents HtmlElementView.
+    mediaBox = Center(
+      child: ConstrainedBox(
+        constraints: BoxConstraints(maxHeight: maxVideoHeight),
+        child: AspectRatio(
+          aspectRatio: 16 / 9,
+          child: mediaBox,
         ),
-      );
-    }
+      ),
+    );
 
     final metadataChips = [
       MetaChip(label: 'ALBUM', value: _activeSong.album),
@@ -1033,12 +1091,14 @@ class _LyricPlayerScreenState extends State<LyricPlayerScreen>
                         color: p.accent,
                       ),
                       const SizedBox(width: 5),
-                      Text(
-                        'At least one language must stay on',
-                        style: GoogleFonts.plusJakartaSans(
-                          fontSize: 11.5,
-                          fontWeight: FontWeight.w600,
-                          color: p.accent,
+                      Flexible(
+                        child: Text(
+                          'At least one language must stay on',
+                          style: GoogleFonts.plusJakartaSans(
+                            fontSize: 11.5,
+                            fontWeight: FontWeight.w600,
+                            color: p.accent,
+                          ),
                         ),
                       ),
                     ],

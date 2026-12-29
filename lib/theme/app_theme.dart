@@ -95,7 +95,7 @@ class LyriclyPalette extends ThemeExtension<LyriclyPalette> {
 
   static const dark = LyriclyPalette(
     background: Color(0xFF07080D),
-    glow: Color(0x2E6366F1), // rgba(99, 102, 241, 0.18)
+    glow: Color(0x1A6366F1), // subtle 10% indigo glow keeping headers crisp
     surface: Color(0xFF10121C),
     surfaceElevated: Color(0xFF161927),
     border: Color(0x1FFFFFFF),
