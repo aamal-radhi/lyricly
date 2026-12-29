@@ -31,6 +31,31 @@ class _LyricPlayerScreenState extends State<LyricPlayerScreen> {
   bool _isPlaying = false;
   int _currentSeconds = 0;
   Timer? _fallbackTimer;
+  final Map<int, GlobalKey> _sectionKeys = {};
+  int? _lastActiveSectionNumber;
+
+  void _maybeAutoScroll(int seconds) {
+    final song = _song;
+    if (song == null) return;
+    LyricSection? active;
+    for (final s in song.sections) {
+      if (seconds >= s.startSeconds && seconds <= s.endSeconds) {
+        active = s;
+        break;
+      }
+    }
+    if (active == null || active.number == _lastActiveSectionNumber) return;
+    _lastActiveSectionNumber = active.number;
+    final ctx = _sectionKeys[active.number]?.currentContext;
+    if (ctx != null) {
+      Scrollable.ensureVisible(
+        ctx,
+        duration: const Duration(milliseconds: 450),
+        curve: Curves.easeOutCubic,
+        alignment: 0.2,
+      );
+    }
+  }
 
   bool get _hasValidYoutubeId {
     final id = _song?.youtubeId ?? '';
@@ -100,6 +125,7 @@ class _LyricPlayerScreenState extends State<LyricPlayerScreen> {
         final sec = state.position.inSeconds;
         if (sec != _currentSeconds) {
           setState(() => _currentSeconds = sec);
+          _maybeAutoScroll(sec);
         }
       });
     } else {
@@ -436,7 +462,12 @@ class _LyricPlayerScreenState extends State<LyricPlayerScreen> {
     final sectionsList = _activeSong.sections.map((section) {
       final isActive = _currentSeconds >= section.startSeconds &&
           _currentSeconds <= section.endSeconds;
+      final sectionKey = _sectionKeys.putIfAbsent(
+        section.number,
+        GlobalKey.new,
+      );
       return Padding(
+        key: sectionKey,
         padding: const EdgeInsets.only(bottom: 14),
         child: LyriclyCard(
           isActive: isActive,
