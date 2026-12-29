@@ -117,6 +117,7 @@ class _LyricPlayerScreenState extends State<LyricPlayerScreen> {
           playsInline: true,
           mute: false,
           strictRelatedVideos: true,
+          privacyEnhancedMode: false,
         ),
       );
       _loadedYoutubeId = id;
