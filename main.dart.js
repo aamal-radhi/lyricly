@@ -28701,8 +28701,9 @@ _.a=a
 _.b=b
 _.c=c
 _.d=d},
-R0:function R0(a,b){this.x=a
-this.ax=b},
+R0:function R0(a,b,c){this.x=a
+this.ax=b
+this.ch=c},
 ae5:function ae5(a,b){this.a=a
 this.b=b},
 h5:function h5(a,b,c,d,e,f){var _=this
@@ -92936,26 +92937,27 @@ if((p.a.a&30)===0)p.f0()
 return A.M(null,r)}})
 return A.N($async$AB,r)},
 vt(a,b,c){return this.arW(a,b,c)},
-arW(a,b,c){var s=0,r=A.O(t.H),q=this,p,o,n,m,l
+arW(a,b,c){var s=0,r=A.O(t.H),q=this,p,o,n,m,l,k
 var $async$vt=A.P(function(d,e){if(d===1)return A.L(e,r)
 for(;;)switch(s){case 0:n=B.aO.zR(c.KR(),null)
-m=t.N
-l=A.ah(["playerId",b,"pointerEvents","initial","playerVars",n,"platform","web","host","https://www.youtube-nocookie.com","videoStateUpdateInterval",B.j.k(100)],m,m)
-m=q.d
-m===$&&A.a()
+m=c.ch?"https://www.youtube-nocookie.com":"https://www.youtube.com"
+l=t.N
+k=A.ah(["playerId",b,"pointerEvents","initial","playerVars",n,"platform","web","host",m,"videoStateUpdateInterval",B.j.k(100)],l,l)
+l=q.d
+l===$&&A.a()
 s=2
-return A.K(A.aw8(l),$async$vt)
-case 2:n=e
-m=m.a.a.gnh()
-m.srcdoc=n
+return A.K(A.aw8(k),$async$vt)
+case 2:m=e
+l=l.a.a.gnh()
+l.srcdoc=m
 p=new A.c3("")
 o=A.c([-1],t.t)
 A.aU5("text/html","utf-8",null,p,o)
 o.push(p.a.length)
 p.a+=","
-A.aU3(256,B.E.qT(n),p)
+A.aU3(256,B.E.qT(m),p)
 n=p.a
-m.src=new A.QD(n.charCodeAt(0)==0?n:n,o,null).gdV().gqj()
+l.src=new A.QD(n.charCodeAt(0)==0?n:n,o,null).gdV().gqj()
 s=3
 return A.K(new A.bE(null,t.kO),$async$vt)
 case 3:return A.M(null,r)}})
@@ -99348,8 +99350,8 @@ B.a_5=new A.ji(6,"sameAsNotEmbeddable")
 B.a_6=new A.ji(7,"sameAsNotEmbeddable2")
 B.a_7=new A.ji(8,"unknown")
 B.a_8=new A.DB("","","",B.w)
-B.a0U=new A.R0(!1,!1)
-B.a_9=new A.R0(!0,!0)
+B.a0U=new A.R0(!1,!1,!0)
+B.a_9=new A.R0(!0,!0,!1)
 B.aJ=new A.R1(null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null)
 B.b3=new A.Ro(0,"forward")
 B.mq=new A.Ro(1,"reverse")
