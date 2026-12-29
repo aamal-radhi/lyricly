@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
+import 'package:youtube_player_iframe/youtube_player_iframe.dart';
 
 import '../models/lyricly_models.dart';
 import '../services/lyricly_repository.dart';
@@ -20,22 +21,35 @@ class LyricPlayerScreen extends StatefulWidget {
 class _LyricPlayerScreenState extends State<LyricPlayerScreen> {
   Song? _song;
   Song get _activeSong => _song!;
+  YoutubePlayerController? _ytController;
+  StreamSubscription<YoutubeVideoState>? _ytStateSub;
+  String? _loadedYoutubeId;
+
   bool _showArabic = true;
   bool _showRoman = true;
   bool _showEnglish = true;
   bool _isPlaying = false;
   int _currentSeconds = 0;
-  Timer? _timer;
+  Timer? _fallbackTimer;
+
+  bool get _hasValidYoutubeId {
+    final id = _song?.youtubeId ?? '';
+    return RegExp(r'^[a-zA-Z0-9_-]{11}$').hasMatch(id);
+  }
 
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
     final updated = CatalogScope.of(context).songById(widget.songId);
-    if (_song == null || _song!.id != updated.id || _song!.sections.length != updated.sections.length) {
+    if (_song == null ||
+        _song!.id != updated.id ||
+        _song!.sections.length != updated.sections.length ||
+        _song!.youtubeId != updated.youtubeId) {
       _song = updated;
       _currentSeconds = _song!.sections.isNotEmpty
           ? _song!.sections.first.startSeconds
           : 0;
+      _syncYoutubeController(updated);
     }
   }
 
@@ -43,7 +57,7 @@ class _LyricPlayerScreenState extends State<LyricPlayerScreen> {
   void didUpdateWidget(covariant LyricPlayerScreen oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.songId != widget.songId) {
-      _stopTimer();
+      _stopFallbackTimer();
       final updated = CatalogScope.of(context).songById(widget.songId);
       setState(() {
         _song = updated;
@@ -52,26 +66,74 @@ class _LyricPlayerScreenState extends State<LyricPlayerScreen> {
             ? updated.sections.first.startSeconds
             : 0;
       });
+      _syncYoutubeController(updated);
     }
+  }
+
+  void _syncYoutubeController(Song song) {
+    final id = song.youtubeId;
+    final isValid = RegExp(r'^[a-zA-Z0-9_-]{11}$').hasMatch(id);
+    if (!isValid) {
+      _disposeYoutubeController();
+      return;
+    }
+
+    if (_ytController != null && _loadedYoutubeId == id) {
+      return;
+    }
+
+    if (_ytController == null) {
+      _ytController = YoutubePlayerController.fromVideoId(
+        videoId: id,
+        autoPlay: false,
+        params: const YoutubePlayerParams(
+          showControls: true,
+          showFullscreenButton: true,
+          playsInline: true,
+          mute: false,
+          strictRelatedVideos: true,
+        ),
+      );
+      _loadedYoutubeId = id;
+      _ytStateSub = _ytController!.videoStateStream.listen((state) {
+        if (!mounted) return;
+        final sec = state.position.inSeconds;
+        if (sec != _currentSeconds) {
+          setState(() => _currentSeconds = sec);
+        }
+      });
+    } else {
+      _loadedYoutubeId = id;
+      _ytController!.cueVideoById(videoId: id);
+    }
+  }
+
+  void _disposeYoutubeController() {
+    _ytStateSub?.cancel();
+    _ytStateSub = null;
+    _ytController?.close();
+    _ytController = null;
+    _loadedYoutubeId = null;
   }
 
   @override
   void dispose() {
-    _stopTimer();
+    _stopFallbackTimer();
+    _disposeYoutubeController();
     super.dispose();
   }
 
-  void _stopTimer() {
-    _timer?.cancel();
-    _timer = null;
+  void _stopFallbackTimer() {
+    _fallbackTimer?.cancel();
+    _fallbackTimer = null;
   }
 
-  void _togglePlay() {
+  void _toggleFallbackPlay() {
     setState(() {
       _isPlaying = !_isPlaying;
     });
     if (_isPlaying) {
-      _timer = Timer.periodic(const Duration(seconds: 1), (_) {
+      _fallbackTimer = Timer.periodic(const Duration(seconds: 1), (_) {
         if (!mounted) return;
         setState(() {
           if (_currentSeconds < _activeSong.durationSeconds) {
@@ -79,34 +141,43 @@ class _LyricPlayerScreenState extends State<LyricPlayerScreen> {
           } else {
             _currentSeconds = 0;
             _isPlaying = false;
-            _stopTimer();
+            _stopFallbackTimer();
           }
         });
       });
     } else {
-      _stopTimer();
+      _stopFallbackTimer();
     }
   }
 
   void _seekTo(int seconds) {
-    setState(() {
-      _currentSeconds = seconds.clamp(0, _activeSong.durationSeconds);
-      if (!_isPlaying) {
-        _isPlaying = true;
-        _timer?.cancel();
-        _timer = Timer.periodic(const Duration(seconds: 1), (_) {
-          if (!mounted) return;
-          setState(() {
-            if (_currentSeconds < _activeSong.durationSeconds) {
-              _currentSeconds++;
-            } else {
-              _isPlaying = false;
-              _stopTimer();
-            }
-          });
+    final target = seconds.clamp(0, _activeSong.durationSeconds);
+    setState(() => _currentSeconds = target);
+
+    if (_ytController != null && _hasValidYoutubeId) {
+      _ytController!.seekTo(
+        seconds: target.toDouble(),
+        allowSeekAhead: true,
+      );
+      _ytController!.playVideo();
+      return;
+    }
+
+    if (!_isPlaying) {
+      _isPlaying = true;
+      _fallbackTimer?.cancel();
+      _fallbackTimer = Timer.periodic(const Duration(seconds: 1), (_) {
+        if (!mounted) return;
+        setState(() {
+          if (_currentSeconds < _activeSong.durationSeconds) {
+            _currentSeconds++;
+          } else {
+            _isPlaying = false;
+            _stopFallbackTimer();
+          }
         });
-      }
-    });
+      });
+    }
   }
 
   @override
@@ -190,117 +261,133 @@ class _LyricPlayerScreenState extends State<LyricPlayerScreen> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        // 16:9 interactive stage / video placeholder
-        AspectRatio(
-          aspectRatio: 16 / 9,
-          child: Container(
-            decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(22),
-              gradient: LinearGradient(
-                begin: Alignment.topLeft,
-                end: Alignment.bottomRight,
-                colors: [
-                  primary.withValues(alpha: 0.9),
-                  secondary.withValues(alpha: 0.78),
+        if (_ytController != null && _hasValidYoutubeId)
+          ClipRRect(
+            borderRadius: BorderRadius.circular(22),
+            child: DecoratedBox(
+              decoration: BoxDecoration(
+                borderRadius: BorderRadius.circular(22),
+                border: Border.all(color: p.border),
+              ),
+              child: YoutubePlayer(
+                controller: _ytController!,
+                aspectRatio: 16 / 9,
+              ),
+            ),
+          )
+        else
+          AspectRatio(
+            aspectRatio: 16 / 9,
+            child: Container(
+              decoration: BoxDecoration(
+                borderRadius: BorderRadius.circular(22),
+                gradient: LinearGradient(
+                  begin: Alignment.topLeft,
+                  end: Alignment.bottomRight,
+                  colors: [
+                    primary.withValues(alpha: 0.9),
+                    secondary.withValues(alpha: 0.78),
+                  ],
+                ),
+                border: Border.all(color: p.border),
+                boxShadow: [
+                  BoxShadow(
+                    color: primary.withValues(alpha: 0.28),
+                    blurRadius: 24,
+                    offset: const Offset(0, 10),
+                  ),
                 ],
               ),
-              border: Border.all(color: p.border),
-              boxShadow: [
-                BoxShadow(
-                  color: primary.withValues(alpha: 0.28),
-                  blurRadius: 24,
-                  offset: const Offset(0, 10),
-                ),
-              ],
-            ),
-            child: Stack(
-              children: [
-                Center(
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Material(
-                        color: Colors.black.withValues(alpha: 0.28),
-                        shape: const CircleBorder(),
-                        child: InkWell(
-                          customBorder: const CircleBorder(),
-                          onTap: _togglePlay,
-                          child: SizedBox(
-                            width: 68,
-                            height: 68,
-                            child: Icon(
-                              _isPlaying
-                                  ? Icons.pause_rounded
-                                  : Icons.play_arrow_rounded,
-                              size: 40,
-                              color: Colors.white,
+              child: Stack(
+                children: [
+                  Center(
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Material(
+                          color: Colors.black.withValues(alpha: 0.28),
+                          shape: const CircleBorder(),
+                          child: InkWell(
+                            customBorder: const CircleBorder(),
+                            onTap: _toggleFallbackPlay,
+                            child: SizedBox(
+                              width: 68,
+                              height: 68,
+                              child: Icon(
+                                _isPlaying
+                                    ? Icons.pause_rounded
+                                    : Icons.play_arrow_rounded,
+                                size: 40,
+                                color: Colors.white,
+                              ),
                             ),
                           ),
                         ),
-                      ),
-                      const SizedBox(height: 12),
-                      Text(
-                        '${_activeSong.artistName}  •  ${_activeSong.title}',
-                        style: GoogleFonts.plusJakartaSans(
-                          color: Colors.white.withValues(alpha: 0.92),
-                          fontSize: 13,
-                          fontWeight: FontWeight.w600,
+                        const SizedBox(height: 12),
+                        Text(
+                          '${_activeSong.artistName}  •  ${_activeSong.title}',
+                          style: GoogleFonts.plusJakartaSans(
+                            color: Colors.white.withValues(alpha: 0.92),
+                            fontSize: 13,
+                            fontWeight: FontWeight.w600,
+                          ),
                         ),
-                      ),
-                    ],
+                      ],
+                    ),
                   ),
-                ),
-                Positioned(
-                  left: 16,
-                  right: 16,
-                  bottom: 10,
-                  child: Column(
-                    children: [
-                      SliderTheme(
-                        data: SliderTheme.of(context).copyWith(
-                          trackHeight: 3,
-                          thumbShape: const RoundSliderThumbShape(
-                            enabledThumbRadius: 6,
-                          ),
-                          activeTrackColor: Colors.white,
-                          inactiveTrackColor:
-                              Colors.white.withValues(alpha: 0.3),
-                          thumbColor: Colors.white,
-                        ),
-                        child: Slider(
-                          value: _currentSeconds.toDouble(),
-                          min: 0,
-                          max: _activeSong.durationSeconds.toDouble(),
-                          onChanged: (v) =>
-                              setState(() => _currentSeconds = v.round()),
-                        ),
-                      ),
-                      Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                        children: [
-                          Text(
-                            formatSeconds(_currentSeconds),
-                            style: GoogleFonts.plusJakartaSans(
-                              fontSize: 11,
-                              color: Colors.white.withValues(alpha: 0.9),
+                  Positioned(
+                    left: 16,
+                    right: 16,
+                    bottom: 10,
+                    child: Column(
+                      children: [
+                        SliderTheme(
+                          data: SliderTheme.of(context).copyWith(
+                            trackHeight: 3,
+                            thumbShape: const RoundSliderThumbShape(
+                              enabledThumbRadius: 6,
                             ),
+                            activeTrackColor: Colors.white,
+                            inactiveTrackColor:
+                                Colors.white.withValues(alpha: 0.3),
+                            thumbColor: Colors.white,
                           ),
-                          Text(
-                            formatSeconds(_activeSong.durationSeconds),
-                            style: GoogleFonts.plusJakartaSans(
-                              fontSize: 11,
-                              color: Colors.white.withValues(alpha: 0.9),
+                          child: Slider(
+                            value: _currentSeconds
+                                .toDouble()
+                                .clamp(0, _activeSong.durationSeconds.toDouble()),
+                            min: 0,
+                            max: _activeSong.durationSeconds.toDouble(),
+                            onChanged: (v) =>
+                                setState(() => _currentSeconds = v.round()),
+                          ),
+                        ),
+                        Row(
+                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                          children: [
+                            Text(
+                              formatSeconds(_currentSeconds),
+                              style: GoogleFonts.plusJakartaSans(
+                                fontSize: 11,
+                                color: Colors.white.withValues(alpha: 0.9),
+                              ),
                             ),
-                          ),
-                        ],
-                      ),
-                    ],
+                            Text(
+                              formatSeconds(_activeSong.durationSeconds),
+                              style: GoogleFonts.plusJakartaSans(
+                                fontSize: 11,
+                                color: Colors.white.withValues(alpha: 0.9),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ],
+                    ),
                   ),
-                ),
-              ],
+                ],
+              ),
             ),
           ),
-        ),
         const SizedBox(height: 16),
         Wrap(
           spacing: 8,
