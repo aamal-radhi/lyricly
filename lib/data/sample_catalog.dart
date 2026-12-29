@@ -25,7 +25,7 @@ class SampleCatalog {
       durationSeconds: 268,
       accentHex: 0xFF4F46E5,
       secondaryHex: 0xFF8B5CF6,
-      youtubeId: 'salami-demo',
+      youtubeId: '',
       isFeatured: true,
       sections: [
         LyricSection(
@@ -110,7 +110,7 @@ class SampleCatalog {
       durationSeconds: 312,
       accentHex: 0xFF6366F1,
       secondaryHex: 0xFFEC4899,
-      youtubeId: 'zedini-demo',
+      youtubeId: '',
       sections: [
         LyricSection(
           number: 1,
@@ -177,7 +177,7 @@ class SampleCatalog {
       durationSeconds: 294,
       accentHex: 0xFF3B82F6,
       secondaryHex: 0xFF6366F1,
-      youtubeId: 'madrasat-demo',
+      youtubeId: '',
       sections: [
         LyricSection(
           number: 1,
@@ -227,7 +227,7 @@ class SampleCatalog {
       durationSeconds: 256,
       accentHex: 0xFF0EA5E9,
       secondaryHex: 0xFF6366F1,
-      youtubeId: 'jameela-demo',
+      youtubeId: '',
       sections: [
         LyricSection(
           number: 1,
@@ -260,7 +260,7 @@ class SampleCatalog {
       durationSeconds: 274,
       accentHex: 0xFF7C3AED,
       secondaryHex: 0xFF4F46E5,
-      youtubeId: 'ghiyab-demo',
+      youtubeId: '',
       sections: [
         LyricSection(
           number: 1,
@@ -293,7 +293,7 @@ class SampleCatalog {
       durationSeconds: 288,
       accentHex: 0xFF4338CA,
       secondaryHex: 0xFF60A5FA,
-      youtubeId: 'qoli-demo',
+      youtubeId: '',
       sections: [
         LyricSection(
           number: 1,
@@ -321,7 +321,7 @@ class SampleCatalog {
       durationSeconds: 264,
       accentHex: 0xFF2563EB,
       secondaryHex: 0xFF818CF8,
-      youtubeId: 'habibi-demo',
+      youtubeId: '',
       sections: [
         LyricSection(
           number: 1,
@@ -349,7 +349,7 @@ class SampleCatalog {
       durationSeconds: 302,
       accentHex: 0xFF6D28D9,
       secondaryHex: 0xFF6366F1,
-      youtubeId: 'mustahil-demo',
+      youtubeId: '',
       sections: [
         LyricSection(
           number: 1,
@@ -377,7 +377,7 @@ class SampleCatalog {
       durationSeconds: 290,
       accentHex: 0xFF4F46E5,
       secondaryHex: 0xFF38BDF8,
-      youtubeId: 'ahibini-demo',
+      youtubeId: '',
       sections: [
         LyricSection(
           number: 1,
@@ -405,7 +405,7 @@ class SampleCatalog {
       durationSeconds: 280,
       accentHex: 0xFF5B21B6,
       secondaryHex: 0xFFA78BFA,
-      youtubeId: 'tanaqudat-demo',
+      youtubeId: '',
       sections: [
         LyricSection(
           number: 1,

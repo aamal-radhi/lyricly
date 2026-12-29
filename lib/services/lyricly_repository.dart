@@ -231,17 +231,32 @@ class CatalogController extends ChangeNotifier {
         ),
       );
     }
+    sections.sort((a, b) => a.startSeconds.compareTo(b.startSeconds));
     return sections;
   }
 
   static String? _extractYoutubeId(String? url) {
-    if (url == null || url.isEmpty) return null;
-    final uri = Uri.tryParse(url);
+    if (url == null) return null;
+    final trimmed = url.trim();
+    if (trimmed.isEmpty) return null;
+    final uri = Uri.tryParse(trimmed);
     if (uri == null) return null;
-    if (uri.host.contains('youtu.be') && uri.pathSegments.isNotEmpty) {
-      return uri.pathSegments.first;
+    final host = uri.host.toLowerCase();
+    String? candidate;
+    if (host.contains('youtu.be') && uri.pathSegments.isNotEmpty) {
+      candidate = uri.pathSegments.first;
+    } else if (uri.queryParameters['v'] != null &&
+        uri.queryParameters['v']!.isNotEmpty) {
+      candidate = uri.queryParameters['v'];
+    } else if (uri.pathSegments.length >= 2 &&
+        (uri.pathSegments.first == 'embed' ||
+            uri.pathSegments.first == 'shorts' ||
+            uri.pathSegments.first == 'live')) {
+      candidate = uri.pathSegments[1];
     }
-    return uri.queryParameters['v'];
+    if (candidate == null) return null;
+    final clean = candidate.trim();
+    return RegExp(r'^[a-zA-Z0-9_-]{11}$').hasMatch(clean) ? clean : null;
   }
 }
 

@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:google_fonts/google_fonts.dart';
@@ -19,48 +20,63 @@ class LyricPlayerScreen extends StatefulWidget {
   State<LyricPlayerScreen> createState() => _LyricPlayerScreenState();
 }
 
-class _LyricPlayerScreenState extends State<LyricPlayerScreen> {
+class _LyricPlayerScreenState extends State<LyricPlayerScreen>
+    with SingleTickerProviderStateMixin {
   Song? _song;
   Song get _activeSong => _song!;
+
   YoutubePlayerController? _ytController;
   StreamSubscription<YoutubeVideoState>? _ytStateSub;
+  StreamSubscription<YoutubePlayerValue>? _ytValueSub;
   String? _loadedYoutubeId;
+  YoutubeError _playerError = YoutubeError.none;
+  bool _isVideoPlaying = false;
 
+  // Language toggles (at least one must always stay ON)
   bool _showArabic = true;
   bool _showRoman = true;
   bool _showEnglish = true;
-  bool _isPlaying = false;
-  int _currentSeconds = 0;
+  String? _nudgedLang;
+  bool _showLangHint = false;
+  Timer? _langHintTimer;
+  late final AnimationController _nudgeController;
+  late final Animation<double> _nudgeOffset;
+
+  // Playback position & auto-scroll state
+  bool _isFallbackPlaying = false;
+  double _currentPosition = 0.0;
+  bool _hasStartedPlayback = false;
   Timer? _fallbackTimer;
+  final ScrollController _lyricsScrollController = ScrollController();
   final Map<int, GlobalKey> _sectionKeys = {};
   int? _lastActiveSectionNumber;
+  bool _autoScrollEnabled = true;
+  bool _autoScrollPausedByUser = false;
 
-  void _maybeAutoScroll(int seconds) {
-    final song = _song;
-    if (song == null) return;
-    LyricSection? active;
-    for (final s in song.sections) {
-      if (seconds >= s.startSeconds && seconds <= s.endSeconds) {
-        active = s;
-        break;
-      }
-    }
-    if (active == null || active.number == _lastActiveSectionNumber) return;
-    _lastActiveSectionNumber = active.number;
-    final ctx = _sectionKeys[active.number]?.currentContext;
-    if (ctx != null) {
-      Scrollable.ensureVisible(
-        ctx,
-        duration: const Duration(milliseconds: 450),
-        curve: Curves.easeOutCubic,
-        alignment: 0.2,
-      );
-    }
-  }
+  int get _activeLanguageCount =>
+      (_showArabic ? 1 : 0) + (_showRoman ? 1 : 0) + (_showEnglish ? 1 : 0);
 
-  bool get _hasValidYoutubeId {
-    final id = _song?.youtubeId ?? '';
-    return RegExp(r'^[a-zA-Z0-9_-]{11}$').hasMatch(id);
+  bool _isValidYoutubeId(String id) =>
+      RegExp(r'^[a-zA-Z0-9_-]{11}$').hasMatch(id);
+
+  bool get _hasValidYoutubeId => _isValidYoutubeId(_song?.youtubeId ?? '');
+
+  @override
+  void initState() {
+    super.initState();
+    _nudgeController = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 380),
+    );
+    _nudgeOffset = TweenSequence<double>([
+      TweenSequenceItem(tween: Tween(begin: 0, end: -6), weight: 1),
+      TweenSequenceItem(tween: Tween(begin: -6, end: 6), weight: 2),
+      TweenSequenceItem(tween: Tween(begin: 6, end: -4), weight: 2),
+      TweenSequenceItem(tween: Tween(begin: -4, end: 4), weight: 2),
+      TweenSequenceItem(tween: Tween(begin: 4, end: 0), weight: 1),
+    ]).animate(
+      CurvedAnimation(parent: _nudgeController, curve: Curves.easeInOut),
+    );
   }
 
   @override
@@ -69,16 +85,24 @@ class _LyricPlayerScreenState extends State<LyricPlayerScreen> {
     final catalog = CatalogScope.of(context);
     final updated = catalog.songById(widget.songId);
     catalog.setLastSongId(updated.id);
-    if (_song == null ||
-        _song!.id != updated.id ||
-        _song!.sections.length != updated.sections.length ||
-        _song!.youtubeId != updated.youtubeId) {
-      _song = updated;
-      _currentSeconds = _song!.sections.isNotEmpty
-          ? _song!.sections.first.startSeconds
-          : 0;
-      _lastActiveSectionNumber = null;
-      _syncYoutubeController(updated);
+
+    final songChanged = _song == null || _song!.id != updated.id;
+    final dataHydrated = _song != null &&
+        (_song!.sections.length != updated.sections.length ||
+            _song!.youtubeId != updated.youtubeId ||
+            _song!.displayImageUrl != updated.displayImageUrl);
+
+    if (songChanged || dataHydrated) {
+      if (songChanged) {
+        _resetSongState(updated);
+      } else {
+        _song = updated;
+        _sectionKeys.clear();
+        _lastActiveSectionNumber = null;
+      }
+      if (!catalog.isLoading || _isValidYoutubeId(updated.youtubeId)) {
+        _syncYoutubeController(updated);
+      }
     }
   }
 
@@ -90,22 +114,33 @@ class _LyricPlayerScreenState extends State<LyricPlayerScreen> {
       final catalog = CatalogScope.of(context);
       final updated = catalog.songById(widget.songId);
       catalog.setLastSongId(updated.id);
-      setState(() {
-        _song = updated;
-        _isPlaying = false;
-        _lastActiveSectionNumber = null;
-        _currentSeconds = updated.sections.isNotEmpty
-            ? updated.sections.first.startSeconds
-            : 0;
-      });
-      _syncYoutubeController(updated);
+      setState(() => _resetSongState(updated));
+      if (!catalog.isLoading || _isValidYoutubeId(updated.youtubeId)) {
+        _syncYoutubeController(updated);
+      } else {
+        _disposeYoutubeController();
+      }
+    }
+  }
+
+  void _resetSongState(Song updated) {
+    _song = updated;
+    _isFallbackPlaying = false;
+    _isVideoPlaying = false;
+    _hasStartedPlayback = false;
+    _playerError = YoutubeError.none;
+    _currentPosition = 0.0;
+    _lastActiveSectionNumber = null;
+    _autoScrollPausedByUser = false;
+    _sectionKeys.clear();
+    if (_lyricsScrollController.hasClients) {
+      _lyricsScrollController.jumpTo(0);
     }
   }
 
   void _syncYoutubeController(Song song) {
-    final id = song.youtubeId;
-    final isValid = RegExp(r'^[a-zA-Z0-9_-]{11}$').hasMatch(id);
-    if (!isValid) {
+    final id = song.youtubeId.trim();
+    if (!_isValidYoutubeId(id)) {
       _disposeYoutubeController();
       return;
     }
@@ -114,37 +149,64 @@ class _LyricPlayerScreenState extends State<LyricPlayerScreen> {
       return;
     }
 
-    if (_ytController == null) {
-      _ytController = YoutubePlayerController.fromVideoId(
-        videoId: id,
-        autoPlay: false,
-        params: const YoutubePlayerParams(
-          showControls: true,
-          showFullscreenButton: true,
-          playsInline: true,
-          mute: false,
-          strictRelatedVideos: true,
-          privacyEnhancedMode: false,
-        ),
-      );
-      _loadedYoutubeId = id;
-      _ytStateSub = _ytController!.videoStateStream.listen((state) {
-        if (!mounted) return;
-        final sec = state.position.inSeconds;
-        if (sec != _currentSeconds) {
-          setState(() => _currentSeconds = sec);
-          _maybeAutoScroll(sec);
+    // Recreate controller cleanly per video ID so the embed starts directly
+    // on the new track with no stale frame or position bleed from the last song.
+    _disposeYoutubeController();
+    _loadedYoutubeId = id;
+    _playerError = YoutubeError.none;
+
+    final controller = YoutubePlayerController.fromVideoId(
+      videoId: id,
+      autoPlay: false,
+      params: const YoutubePlayerParams(
+        showControls: true,
+        showFullscreenButton: true,
+        playsInline: true,
+        mute: false,
+        strictRelatedVideos: true,
+        enableCaption: false,
+        showVideoAnnotations: false,
+        privacyEnhancedMode: false,
+        origin: kIsWeb ? null : 'https://www.youtube.com',
+        videoStateUpdateInterval: 250,
+      ),
+    );
+    _ytController = controller;
+
+    _ytStateSub = controller.videoStateStream.listen((state) {
+      if (!mounted) return;
+      final pos = state.position.inMilliseconds / 1000.0;
+      if ((pos - _currentPosition).abs() >= 0.15) {
+        setState(() {
+          _currentPosition = pos;
+          _hasStartedPlayback = true;
+        });
+        _maybeAutoScroll(pos);
+      }
+    });
+
+    _ytValueSub = controller.stream.listen((value) {
+      if (!mounted) return;
+      final playing = value.playerState == PlayerState.playing;
+      final error = value.error;
+      if (playing != _isVideoPlaying || error != _playerError) {
+        setState(() {
+          _isVideoPlaying = playing;
+          if (playing) _hasStartedPlayback = true;
+          _playerError = error;
+        });
+        if (playing) {
+          _maybeAutoScroll(_currentPosition);
         }
-      });
-    } else {
-      _loadedYoutubeId = id;
-      _ytController!.cueVideoById(videoId: id);
-    }
+      }
+    });
   }
 
   void _disposeYoutubeController() {
     _ytStateSub?.cancel();
     _ytStateSub = null;
+    _ytValueSub?.cancel();
+    _ytValueSub = null;
     _ytController?.close();
     _ytController = null;
     _loadedYoutubeId = null;
@@ -153,6 +215,9 @@ class _LyricPlayerScreenState extends State<LyricPlayerScreen> {
   @override
   void dispose() {
     _stopFallbackTimer();
+    _langHintTimer?.cancel();
+    _nudgeController.dispose();
+    _lyricsScrollController.dispose();
     _disposeYoutubeController();
     super.dispose();
   }
@@ -162,22 +227,75 @@ class _LyricPlayerScreenState extends State<LyricPlayerScreen> {
     _fallbackTimer = null;
   }
 
+  LyricSection? _findActiveSection(double position) {
+    final sections = _song?.sections ?? const [];
+    for (int i = 0; i < sections.length; i++) {
+      final s = sections[i];
+      final isLast = i == sections.length - 1;
+      if (position >= s.startSeconds &&
+          (isLast ? position <= s.endSeconds + 2 : position < s.endSeconds)) {
+        return s;
+      }
+    }
+    return null;
+  }
+
+  LyricSection? _findNextSection(double position) {
+    final sections = _song?.sections ?? const [];
+    for (final s in sections) {
+      if (s.startSeconds > position) return s;
+    }
+    return null;
+  }
+
+  void _maybeAutoScroll(double position, {bool force = false}) {
+    if (!force && (!_autoScrollEnabled || _autoScrollPausedByUser)) return;
+    final active = _findActiveSection(position);
+    if (active == null) return;
+    if (!force && active.number == _lastActiveSectionNumber) return;
+
+    _lastActiveSectionNumber = active.number;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      final ctx = _sectionKeys[active.number]?.currentContext;
+      if (ctx != null) {
+        Scrollable.ensureVisible(
+          ctx,
+          duration: const Duration(milliseconds: 420),
+          curve: Curves.easeOutCubic,
+          alignment: 0.14,
+        );
+      }
+    });
+  }
+
+  void _resyncScroll() {
+    setState(() {
+      _autoScrollEnabled = true;
+      _autoScrollPausedByUser = false;
+    });
+    _maybeAutoScroll(_currentPosition, force: true);
+  }
+
   void _toggleFallbackPlay() {
     setState(() {
-      _isPlaying = !_isPlaying;
+      _isFallbackPlaying = !_isFallbackPlaying;
+      if (_isFallbackPlaying) _hasStartedPlayback = true;
     });
-    if (_isPlaying) {
-      _fallbackTimer = Timer.periodic(const Duration(seconds: 1), (_) {
+    if (_isFallbackPlaying) {
+      _maybeAutoScroll(_currentPosition, force: true);
+      _fallbackTimer = Timer.periodic(const Duration(milliseconds: 250), (_) {
         if (!mounted) return;
         setState(() {
-          if (_currentSeconds < _activeSong.durationSeconds) {
-            _currentSeconds++;
+          if (_currentPosition < _activeSong.durationSeconds) {
+            _currentPosition += 0.25;
           } else {
-            _currentSeconds = 0;
-            _isPlaying = false;
+            _currentPosition = 0;
+            _isFallbackPlaying = false;
             _stopFallbackTimer();
           }
         });
+        _maybeAutoScroll(_currentPosition);
       });
     } else {
       _stopFallbackTimer();
@@ -185,43 +303,83 @@ class _LyricPlayerScreenState extends State<LyricPlayerScreen> {
   }
 
   void _seekTo(int seconds) {
-    final target = seconds.clamp(0, _activeSong.durationSeconds);
-    setState(() => _currentSeconds = target);
+    final target = seconds.clamp(0, _activeSong.durationSeconds).toDouble();
+    setState(() {
+      _currentPosition = target;
+      _hasStartedPlayback = true;
+      _autoScrollPausedByUser = false;
+    });
+    _maybeAutoScroll(target, force: true);
 
     if (_ytController != null && _hasValidYoutubeId) {
-      _ytController!.seekTo(
-        seconds: target.toDouble(),
-        allowSeekAhead: true,
-      );
+      _ytController!.seekTo(seconds: target, allowSeekAhead: true);
       _ytController!.playVideo();
       return;
     }
 
-    if (!_isPlaying) {
-      _isPlaying = true;
+    if (!_isFallbackPlaying) {
+      _isFallbackPlaying = true;
       _fallbackTimer?.cancel();
-      _fallbackTimer = Timer.periodic(const Duration(seconds: 1), (_) {
+      _fallbackTimer = Timer.periodic(const Duration(milliseconds: 250), (_) {
         if (!mounted) return;
         setState(() {
-          if (_currentSeconds < _activeSong.durationSeconds) {
-            _currentSeconds++;
+          if (_currentPosition < _activeSong.durationSeconds) {
+            _currentPosition += 0.25;
           } else {
-            _isPlaying = false;
+            _isFallbackPlaying = false;
             _stopFallbackTimer();
           }
         });
+        _maybeAutoScroll(_currentPosition);
       });
     }
+  }
+
+  void _handleLanguageToggle(String langKey) {
+    final isCurrentlyOn = switch (langKey) {
+      'ar' => _showArabic,
+      'rom' => _showRoman,
+      _ => _showEnglish,
+    };
+
+    if (isCurrentlyOn && _activeLanguageCount == 1) {
+      _langHintTimer?.cancel();
+      setState(() {
+        _nudgedLang = langKey;
+        _showLangHint = true;
+      });
+      _nudgeController.forward(from: 0);
+      _langHintTimer = Timer(const Duration(milliseconds: 2200), () {
+        if (mounted) {
+          setState(() => _showLangHint = false);
+        }
+      });
+      return;
+    }
+
+    setState(() {
+      _showLangHint = false;
+      switch (langKey) {
+        case 'ar':
+          _showArabic = !_showArabic;
+        case 'rom':
+          _showRoman = !_showRoman;
+        case 'en':
+          _showEnglish = !_showEnglish;
+      }
+    });
   }
 
   @override
   Widget build(BuildContext context) {
     final p = context.palette;
+    final catalog = CatalogScope.of(context);
 
     return AmbientBackdrop(
       child: Scaffold(
         backgroundColor: Colors.transparent,
         appBar: AppBar(
+          toolbarHeight: 54,
           leading: IconButton(
             tooltip: 'Back',
             icon: Icon(Icons.arrow_back_rounded, color: p.textPrimary),
@@ -238,25 +396,30 @@ class _LyricPlayerScreenState extends State<LyricPlayerScreen> {
             children: [
               Text(
                 _activeSong.title,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
                 style: GoogleFonts.plusJakartaSans(
-                  fontSize: 18,
+                  fontSize: 17,
                   fontWeight: FontWeight.w800,
                   color: p.textPrimary,
                 ),
               ),
-              Text(
-                '(${_activeSong.englishTitle})',
-                style: GoogleFonts.plusJakartaSans(
-                  fontSize: 12,
-                  fontWeight: FontWeight.w500,
-                  color: p.textMuted,
+              if (_activeSong.englishTitle.isNotEmpty)
+                Text(
+                  '(${_activeSong.englishTitle})',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: GoogleFonts.plusJakartaSans(
+                    fontSize: 11.5,
+                    fontWeight: FontWeight.w500,
+                    color: p.textMuted,
+                  ),
                 ),
-              ),
             ],
           ),
           actions: const [
             ThemeToggleButton(),
-            SizedBox(width: 16),
+            SizedBox(width: 14),
           ],
         ),
         body: LayoutBuilder(
@@ -264,35 +427,51 @@ class _LyricPlayerScreenState extends State<LyricPlayerScreen> {
             final isWide = constraints.maxWidth >= 900;
             if (isWide) {
               return Padding(
-                padding: const EdgeInsets.fromLTRB(24, 12, 24, 24),
+                padding: const EdgeInsets.fromLTRB(24, 10, 24, 16),
                 child: Row(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Expanded(
                       flex: 5,
                       child: SingleChildScrollView(
-                        child: _buildPlayerPane(context),
+                        child: _buildPlayerPane(
+                          context,
+                          catalog: catalog,
+                          isCompact: false,
+                        ),
                       ),
                     ),
                     const SizedBox(width: 24),
                     Expanded(
                       flex: 6,
-                      child: _buildLyricsPane(context, scrollable: true),
+                      child: _buildLyricsPane(context, isCompact: false),
                     ),
                   ],
                 ),
               );
             }
 
+            // Cap video height on very short mobile browser viewports so lyrics
+            // always remain readable right below the sticky player.
+            final maxVideoHeight = (constraints.maxHeight * 0.36).clamp(
+              150.0,
+              240.0,
+            );
+
             return Padding(
-              padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+              padding: const EdgeInsets.fromLTRB(12, 4, 12, 0),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  _buildPlayerPane(context),
-                  const SizedBox(height: 14),
+                  _buildPlayerPane(
+                    context,
+                    catalog: catalog,
+                    isCompact: true,
+                    maxVideoHeight: maxVideoHeight,
+                  ),
+                  const SizedBox(height: 10),
                   Expanded(
-                    child: _buildLyricsPane(context, scrollable: true),
+                    child: _buildLyricsPane(context, isCompact: true),
                   ),
                 ],
               ),
@@ -303,289 +482,575 @@ class _LyricPlayerScreenState extends State<LyricPlayerScreen> {
     );
   }
 
-  Widget _buildPlayerPane(BuildContext context) {
+  Widget _buildPlayerPane(
+    BuildContext context, {
+    required CatalogController catalog,
+    required bool isCompact,
+    double? maxVideoHeight,
+  }) {
     final p = context.palette;
-    final primary = Color(_activeSong.accentHex);
-    final secondary = Color(_activeSong.secondaryHex);
+    final showLoadingState = catalog.isLoading && !_hasValidYoutubeId;
+
+    Widget mediaBox;
+    if (showLoadingState) {
+      mediaBox = _buildLoadingStage(context);
+    } else if (_ytController != null && _hasValidYoutubeId) {
+      mediaBox = ClipRRect(
+        borderRadius: BorderRadius.circular(isCompact ? 16 : 22),
+        child: DecoratedBox(
+          decoration: BoxDecoration(
+            color: Colors.black,
+            borderRadius: BorderRadius.circular(isCompact ? 16 : 22),
+            border: Border.all(color: p.border),
+          ),
+          child: YoutubePlayer(
+            key: ValueKey(_loadedYoutubeId),
+            controller: _ytController!,
+            aspectRatio: 16 / 9,
+          ),
+        ),
+      );
+    } else {
+      mediaBox = _buildFallbackStage(context, isCompact: isCompact);
+    }
+
+    if (maxVideoHeight != null) {
+      mediaBox = Center(
+        child: ConstrainedBox(
+          constraints: BoxConstraints(maxHeight: maxVideoHeight),
+          child: AspectRatio(
+            aspectRatio: 16 / 9,
+            child: mediaBox,
+          ),
+        ),
+      );
+    }
+
+    final metadataChips = [
+      MetaChip(label: 'ALBUM', value: _activeSong.album),
+      MetaChip(label: 'YEAR', value: '${_activeSong.year}'),
+      MetaChip(label: 'LYRICIST', value: _activeSong.lyricist),
+    ];
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        if (_ytController != null && _hasValidYoutubeId)
-          ClipRRect(
-            borderRadius: BorderRadius.circular(22),
-            child: DecoratedBox(
-              decoration: BoxDecoration(
-                borderRadius: BorderRadius.circular(22),
-                border: Border.all(color: p.border),
-              ),
-              child: YoutubePlayer(
-                controller: _ytController!,
-                aspectRatio: 16 / 9,
-              ),
+        mediaBox,
+        if (_playerError != YoutubeError.none) ...[
+          const SizedBox(height: 8),
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+            decoration: BoxDecoration(
+              color: p.surfaceElevated,
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(color: p.border),
+            ),
+            child: Row(
+              children: [
+                Icon(Icons.info_outline_rounded, size: 16, color: p.accent),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    'Video playback unavailable in this embed. Tap a section card to read along.',
+                    style: GoogleFonts.plusJakartaSans(
+                      fontSize: 12,
+                      color: p.textSecondary,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+        SizedBox(height: isCompact ? 8 : 14),
+        if (isCompact)
+          SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            child: Row(
+              children: [
+                for (int i = 0; i < metadataChips.length; i++) ...[
+                  metadataChips[i],
+                  if (i < metadataChips.length - 1) const SizedBox(width: 6),
+                ],
+              ],
             ),
           )
         else
-          AspectRatio(
-            aspectRatio: 16 / 9,
-            child: Container(
-              decoration: BoxDecoration(
-                borderRadius: BorderRadius.circular(22),
-                gradient: LinearGradient(
-                  begin: Alignment.topLeft,
-                  end: Alignment.bottomRight,
-                  colors: [
-                    primary.withValues(alpha: 0.9),
-                    secondary.withValues(alpha: 0.78),
-                  ],
-                ),
-                border: Border.all(color: p.border),
-                boxShadow: [
-                  BoxShadow(
-                    color: primary.withValues(alpha: 0.28),
-                    blurRadius: 24,
-                    offset: const Offset(0, 10),
-                  ),
-                ],
-              ),
-              child: Stack(
-                children: [
-                  Center(
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Material(
-                          color: Colors.black.withValues(alpha: 0.28),
-                          shape: const CircleBorder(),
-                          child: InkWell(
-                            customBorder: const CircleBorder(),
-                            onTap: _toggleFallbackPlay,
-                            child: SizedBox(
-                              width: 68,
-                              height: 68,
-                              child: Icon(
-                                _isPlaying
-                                    ? Icons.pause_rounded
-                                    : Icons.play_arrow_rounded,
-                                size: 40,
-                                color: Colors.white,
-                              ),
-                            ),
-                          ),
-                        ),
-                        const SizedBox(height: 12),
-                        Text(
-                          '${_activeSong.artistName}  •  ${_activeSong.title}',
-                          style: GoogleFonts.plusJakartaSans(
-                            color: Colors.white.withValues(alpha: 0.92),
-                            fontSize: 13,
-                            fontWeight: FontWeight.w600,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                  Positioned(
-                    left: 16,
-                    right: 16,
-                    bottom: 10,
-                    child: Column(
-                      children: [
-                        SliderTheme(
-                          data: SliderTheme.of(context).copyWith(
-                            trackHeight: 3,
-                            thumbShape: const RoundSliderThumbShape(
-                              enabledThumbRadius: 6,
-                            ),
-                            activeTrackColor: Colors.white,
-                            inactiveTrackColor:
-                                Colors.white.withValues(alpha: 0.3),
-                            thumbColor: Colors.white,
-                          ),
-                          child: Slider(
-                            value: _currentSeconds
-                                .toDouble()
-                                .clamp(0, _activeSong.durationSeconds.toDouble()),
-                            min: 0,
-                            max: _activeSong.durationSeconds.toDouble(),
-                            onChanged: (v) =>
-                                setState(() => _currentSeconds = v.round()),
-                          ),
-                        ),
-                        Row(
-                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                          children: [
-                            Text(
-                              formatSeconds(_currentSeconds),
-                              style: GoogleFonts.plusJakartaSans(
-                                fontSize: 11,
-                                color: Colors.white.withValues(alpha: 0.9),
-                              ),
-                            ),
-                            Text(
-                              formatSeconds(_activeSong.durationSeconds),
-                              style: GoogleFonts.plusJakartaSans(
-                                fontSize: 11,
-                                color: Colors.white.withValues(alpha: 0.9),
-                              ),
-                            ),
-                          ],
-                        ),
-                      ],
-                    ),
-                  ),
-                ],
-              ),
-            ),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: metadataChips,
           ),
-        const SizedBox(height: 16),
-        Wrap(
-          spacing: 8,
-          runSpacing: 8,
-          children: [
-            MetaChip(label: 'ALBUM', value: _activeSong.album),
-            MetaChip(label: 'YEAR', value: '${_activeSong.year}'),
-            MetaChip(label: 'LYRICIST', value: _activeSong.lyricist),
-          ],
-        ),
       ],
     );
   }
 
-  Widget _buildLyricsPane(BuildContext context, {required bool scrollable}) {
+  Widget _buildLoadingStage(BuildContext context) {
     final p = context.palette;
-
-    final controls = Row(
-      children: [
-        Expanded(
-          child: Wrap(
-            spacing: 8,
-            runSpacing: 8,
+    return AspectRatio(
+      aspectRatio: 16 / 9,
+      child: Container(
+        decoration: BoxDecoration(
+          color: p.surfaceElevated,
+          borderRadius: BorderRadius.circular(20),
+          border: Border.all(color: p.border),
+        ),
+        child: Center(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
             children: [
-              _LangTogglePill(
-                label: 'عربي',
-                isSelected: _showArabic,
-                onTap: () {
-                  if (_showArabic && !_showRoman && !_showEnglish) return;
-                  setState(() => _showArabic = !_showArabic);
-                },
+              SizedBox(
+                width: 28,
+                height: 28,
+                child: CircularProgressIndicator(
+                  strokeWidth: 2.5,
+                  color: p.accent,
+                ),
               ),
-              _LangTogglePill(
-                label: 'Romanization',
-                isSelected: _showRoman,
-                onTap: () {
-                  if (_showRoman && !_showArabic && !_showEnglish) return;
-                  setState(() => _showRoman = !_showRoman);
-                },
-              ),
-              _LangTogglePill(
-                label: 'English',
-                isSelected: _showEnglish,
-                onTap: () {
-                  if (_showEnglish && !_showArabic && !_showRoman) return;
-                  setState(() => _showEnglish = !_showEnglish);
-                },
+              const SizedBox(height: 10),
+              Text(
+                'Loading player...',
+                style: GoogleFonts.plusJakartaSans(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w600,
+                  color: p.textSecondary,
+                ),
               ),
             ],
           ),
         ),
-      ],
+      ),
     );
+  }
 
-    final sectionsList = _activeSong.sections.map((section) {
-      final isActive = _currentSeconds >= section.startSeconds &&
-          _currentSeconds <= section.endSeconds;
-      final sectionKey = _sectionKeys.putIfAbsent(
-        section.number,
-        GlobalKey.new,
-      );
-      return Padding(
-        key: sectionKey,
-        padding: const EdgeInsets.only(bottom: 14),
-        child: LyriclyCard(
-          isActive: isActive,
-          borderRadius: 20,
-          padding: const EdgeInsets.all(18),
-          onTap: () => _seekTo(section.startSeconds),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+  Widget _buildFallbackStage(BuildContext context, {required bool isCompact}) {
+    final p = context.palette;
+    final primary = Color(_activeSong.accentHex);
+    final secondary = Color(_activeSong.secondaryHex);
+
+    return AspectRatio(
+      aspectRatio: 16 / 9,
+      child: Container(
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(isCompact ? 16 : 22),
+          gradient: LinearGradient(
+            begin: Alignment.topLeft,
+            end: Alignment.bottomRight,
+            colors: [
+              primary.withValues(alpha: 0.9),
+              secondary.withValues(alpha: 0.78),
+            ],
+          ),
+          border: Border.all(color: p.border),
+          boxShadow: [
+            BoxShadow(
+              color: primary.withValues(alpha: 0.25),
+              blurRadius: 20,
+              offset: const Offset(0, 8),
+            ),
+          ],
+        ),
+        child: Stack(
+          children: [
+            Center(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
                 children: [
-                  Text(
-                    'SECTION ${section.number}',
-                    style: GoogleFonts.plusJakartaSans(
-                      fontSize: 11,
-                      fontWeight: FontWeight.w800,
-                      letterSpacing: 1.0,
-                      color: isActive ? p.accent : p.textMuted,
+                  Material(
+                    color: Colors.black.withValues(alpha: 0.28),
+                    shape: const CircleBorder(),
+                    child: InkWell(
+                      customBorder: const CircleBorder(),
+                      onTap: _toggleFallbackPlay,
+                      child: SizedBox(
+                        width: 60,
+                        height: 60,
+                        child: Icon(
+                          _isFallbackPlaying
+                              ? Icons.pause_rounded
+                              : Icons.play_arrow_rounded,
+                          size: 36,
+                          color: Colors.white,
+                        ),
+                      ),
                     ),
                   ),
-                  Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 10,
-                      vertical: 4,
-                    ),
-                    decoration: BoxDecoration(
-                      color: isActive ? p.accentSoft : p.surfaceElevated,
-                      borderRadius: BorderRadius.circular(999),
-                      border: Border.all(
-                        color: isActive
-                            ? p.accent.withValues(alpha: 0.45)
-                            : p.border,
-                      ),
-                    ),
-                    child: Text(
-                      section.timeRangeLabel,
-                      style: GoogleFonts.plusJakartaSans(
-                        fontSize: 11,
-                        fontWeight: FontWeight.w700,
-                        color: isActive ? p.accent : p.textSecondary,
-                      ),
+                  const SizedBox(height: 8),
+                  Text(
+                    '${_activeSong.artistName}  •  ${_activeSong.title}',
+                    style: GoogleFonts.plusJakartaSans(
+                      color: Colors.white.withValues(alpha: 0.92),
+                      fontSize: 12.5,
+                      fontWeight: FontWeight.w600,
                     ),
                   ),
                 ],
               ),
-              const SizedBox(height: 14),
-              for (int i = 0; i < section.lines.length; i++) ...[
-                _LyricLineBlock(
-                  line: section.lines[i],
-                  showArabic: _showArabic,
-                  showRoman: _showRoman,
-                  showEnglish: _showEnglish,
-                ),
-                if (i < section.lines.length - 1) const SizedBox(height: 14),
-              ],
-            ],
+            ),
+            Positioned(
+              left: 14,
+              right: 14,
+              bottom: 8,
+              child: Column(
+                children: [
+                  SliderTheme(
+                    data: SliderTheme.of(context).copyWith(
+                      trackHeight: 3,
+                      thumbShape: const RoundSliderThumbShape(
+                        enabledThumbRadius: 5,
+                      ),
+                      activeTrackColor: Colors.white,
+                      inactiveTrackColor: Colors.white.withValues(alpha: 0.3),
+                      thumbColor: Colors.white,
+                    ),
+                    child: Slider(
+                      value: _currentPosition
+                          .clamp(0.0, _activeSong.durationSeconds.toDouble()),
+                      min: 0,
+                      max: _activeSong.durationSeconds.toDouble(),
+                      onChanged: (v) {
+                        setState(() {
+                          _currentPosition = v;
+                          _hasStartedPlayback = true;
+                        });
+                        _maybeAutoScroll(v);
+                      },
+                    ),
+                  ),
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      Text(
+                        formatSeconds(_currentPosition.floor()),
+                        style: GoogleFonts.plusJakartaSans(
+                          fontSize: 11,
+                          color: Colors.white.withValues(alpha: 0.9),
+                        ),
+                      ),
+                      Text(
+                        formatSeconds(_activeSong.durationSeconds),
+                        style: GoogleFonts.plusJakartaSans(
+                          fontSize: 11,
+                          color: Colors.white.withValues(alpha: 0.9),
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildLyricsPane(BuildContext context, {required bool isCompact}) {
+    final p = context.palette;
+    final activeSection =
+        _hasStartedPlayback ? _findActiveSection(_currentPosition) : null;
+    final nextSection =
+        _hasStartedPlayback && activeSection == null
+            ? _findNextSection(_currentPosition)
+            : null;
+    final isPlayingNow = _isVideoPlaying || _isFallbackPlaying;
+    final onlyOneLangOn = _activeLanguageCount == 1;
+
+    final toggleBar = SingleChildScrollView(
+      scrollDirection: Axis.horizontal,
+      child: Row(
+        children: [
+          _buildAnimatedLangPill(
+            langKey: 'ar',
+            label: 'عربي',
+            isSelected: _showArabic,
+            isLocked: _showArabic && onlyOneLangOn,
+          ),
+          const SizedBox(width: 8),
+          _buildAnimatedLangPill(
+            langKey: 'rom',
+            label: 'Romanization',
+            isSelected: _showRoman,
+            isLocked: _showRoman && onlyOneLangOn,
+          ),
+          const SizedBox(width: 8),
+          _buildAnimatedLangPill(
+            langKey: 'en',
+            label: 'English',
+            isSelected: _showEnglish,
+            isLocked: _showEnglish && onlyOneLangOn,
+          ),
+          const SizedBox(width: 10),
+          _AutoScrollPill(
+            enabled: _autoScrollEnabled,
+            paused: _autoScrollPausedByUser,
+            onTap: () {
+              if (_autoScrollPausedByUser) {
+                _resyncScroll();
+              } else {
+                setState(() => _autoScrollEnabled = !_autoScrollEnabled);
+                if (_autoScrollEnabled) {
+                  _maybeAutoScroll(_currentPosition, force: true);
+                }
+              }
+            },
+          ),
+        ],
+      ),
+    );
+
+    final sectionsList = _activeSong.sections.map((section) {
+      final isActive = activeSection?.number == section.number;
+      final sectionKey = _sectionKeys.putIfAbsent(
+        section.number,
+        GlobalKey.new,
+      );
+      final duration = (section.endSeconds - section.startSeconds).clamp(1, 9999);
+      final progress = isActive
+          ? ((_currentPosition - section.startSeconds) / duration)
+              .clamp(0.0, 1.0)
+          : 0.0;
+
+      return Padding(
+        key: sectionKey,
+        padding: EdgeInsets.only(bottom: isCompact ? 10 : 14),
+        child: AnimatedOpacity(
+          duration: const Duration(milliseconds: 280),
+          opacity: activeSection != null && !isActive ? 0.62 : 1.0,
+          child: AnimatedScale(
+            duration: const Duration(milliseconds: 280),
+            scale: activeSection != null && !isActive ? 0.985 : 1.0,
+            child: ClipRRect(
+              borderRadius: BorderRadius.circular(20),
+              child: Stack(
+                children: [
+                  LyriclyCard(
+                    isActive: isActive,
+                    borderRadius: 20,
+                    padding: EdgeInsets.all(isCompact ? 14 : 18),
+                    onTap: () => _seekTo(section.startSeconds),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Row(
+                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                          children: [
+                            Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                if (isActive && isPlayingNow) ...[
+                                  _MiniEqualizer(color: p.accent),
+                                  const SizedBox(width: 6),
+                                ],
+                                Text(
+                                  'SECTION ${section.number}',
+                                  style: GoogleFonts.plusJakartaSans(
+                                    fontSize: 11,
+                                    fontWeight: FontWeight.w800,
+                                    letterSpacing: 1.0,
+                                    color: isActive ? p.accent : p.textMuted,
+                                  ),
+                                ),
+                              ],
+                            ),
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 10,
+                                vertical: 4,
+                              ),
+                              decoration: BoxDecoration(
+                                color: isActive
+                                    ? p.accentSoft
+                                    : p.surfaceElevated,
+                                borderRadius: BorderRadius.circular(999),
+                                border: Border.all(
+                                  color: isActive
+                                      ? p.accent.withValues(alpha: 0.45)
+                                      : p.border,
+                                ),
+                              ),
+                              child: Text(
+                                section.timeRangeLabel,
+                                style: GoogleFonts.plusJakartaSans(
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.w700,
+                                  color:
+                                      isActive ? p.accent : p.textSecondary,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                        SizedBox(height: isCompact ? 10 : 14),
+                        for (int i = 0; i < section.lines.length; i++) ...[
+                          _LyricLineBlock(
+                            line: section.lines[i],
+                            showArabic: _showArabic,
+                            showRoman: _showRoman,
+                            showEnglish: _showEnglish,
+                            isCompact: isCompact,
+                          ),
+                          if (i < section.lines.length - 1)
+                            SizedBox(height: isCompact ? 10 : 14),
+                        ],
+                      ],
+                    ),
+                  ),
+                  if (isActive)
+                    Positioned(
+                      top: 0,
+                      left: 0,
+                      right: 0,
+                      child: SizedBox(
+                        height: 3,
+                        child: LinearProgressIndicator(
+                          value: progress,
+                          backgroundColor: Colors.transparent,
+                          valueColor: AlwaysStoppedAnimation<Color>(p.accent),
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+            ),
           ),
         ),
       );
     }).toList();
 
-    if (!scrollable) {
-      return Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          controls,
-          const SizedBox(height: 16),
-          ...sectionsList,
-        ],
-      );
-    }
-
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        controls,
-        const SizedBox(height: 16),
+        toggleBar,
+        AnimatedSize(
+          duration: const Duration(milliseconds: 200),
+          child: _showLangHint
+              ? Padding(
+                  padding: const EdgeInsets.only(top: 6),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(
+                        Icons.lock_outline_rounded,
+                        size: 13,
+                        color: p.accent,
+                      ),
+                      const SizedBox(width: 5),
+                      Text(
+                        'At least one language must stay on',
+                        style: GoogleFonts.plusJakartaSans(
+                          fontSize: 11.5,
+                          fontWeight: FontWeight.w600,
+                          color: p.accent,
+                        ),
+                      ),
+                    ],
+                  ),
+                )
+              : const SizedBox.shrink(),
+        ),
+        SizedBox(height: isCompact ? 10 : 14),
         Expanded(
-          child: ListView(
-            padding: const EdgeInsets.only(bottom: 24),
-            children: sectionsList,
+          child: Stack(
+            children: [
+              NotificationListener<ScrollNotification>(
+                onNotification: (notification) {
+                  // Only pause auto-scroll when the user actively drags the list
+                  if (notification is ScrollStartNotification &&
+                      notification.dragDetails != null &&
+                      _autoScrollEnabled &&
+                      !_autoScrollPausedByUser &&
+                      _hasStartedPlayback) {
+                    setState(() => _autoScrollPausedByUser = true);
+                  }
+                  return false;
+                },
+                child: ShaderMask(
+                  blendMode: BlendMode.dstIn,
+                  shaderCallback: (bounds) {
+                    return const LinearGradient(
+                      begin: Alignment.topCenter,
+                      end: Alignment.bottomCenter,
+                      colors: [
+                        Colors.transparent,
+                        Colors.white,
+                        Colors.white,
+                        Colors.transparent,
+                      ],
+                      stops: [0.0, 0.03, 0.94, 1.0],
+                    ).createShader(bounds);
+                  },
+                  // SingleChildScrollView + Column guarantees EVERY section key
+                  // stays mounted so Scrollable.ensureVisible always works even
+                  // when jumping from Section 1 straight to Section 22.
+                  child: SingleChildScrollView(
+                    controller: _lyricsScrollController,
+                    padding: EdgeInsets.only(
+                      top: 6,
+                      bottom: isCompact ? 96 : 120,
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: sectionsList,
+                    ),
+                  ),
+                ),
+              ),
+              if (nextSection != null)
+                Positioned(
+                  left: 0,
+                  right: 0,
+                  bottom: _autoScrollPausedByUser ? 56 : 12,
+                  child: Center(
+                    child: _FloatingStatusPill(
+                      icon: Icons.music_note_rounded,
+                      label:
+                          'Instrumental  •  Section ${nextSection.number} at ${formatSeconds(nextSection.startSeconds)}',
+                      onTap: () => _seekTo(nextSection.startSeconds),
+                    ),
+                  ),
+                ),
+              if (_autoScrollPausedByUser && activeSection != null)
+                Positioned(
+                  left: 0,
+                  right: 0,
+                  bottom: 12,
+                  child: Center(
+                    child: _FloatingStatusPill(
+                      icon: Icons.my_location_rounded,
+                      label: 'Re-sync to Section ${activeSection.number}',
+                      onTap: _resyncScroll,
+                      isAccent: true,
+                    ),
+                  ),
+                ),
+            ],
           ),
         ),
       ],
+    );
+  }
+
+  Widget _buildAnimatedLangPill({
+    required String langKey,
+    required String label,
+    required bool isSelected,
+    required bool isLocked,
+  }) {
+    final pill = _LangTogglePill(
+      label: label,
+      isSelected: isSelected,
+      isLocked: isLocked,
+      onTap: () => _handleLanguageToggle(langKey),
+    );
+    if (_nudgedLang != langKey) return pill;
+    return AnimatedBuilder(
+      animation: _nudgeOffset,
+      builder: (context, child) => Transform.translate(
+        offset: Offset(_nudgeOffset.value, 0),
+        child: child,
+      ),
+      child: pill,
     );
   }
 }
@@ -594,34 +1059,54 @@ class _LangTogglePill extends StatelessWidget {
   const _LangTogglePill({
     required this.label,
     required this.isSelected,
+    required this.isLocked,
     required this.onTap,
   });
 
   final String label;
   final bool isSelected;
+  final bool isLocked;
   final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
     final p = context.palette;
-    return Material(
-      color: isSelected ? p.activePillBg : p.surfaceElevated,
-      shape: StadiumBorder(
-        side: BorderSide(
-          color: isSelected ? p.activePillBg : p.border,
+    return Tooltip(
+      message: isLocked
+          ? 'At least one language must stay on'
+          : (isSelected ? 'Hide $label' : 'Show $label'),
+      child: Material(
+        color: isSelected ? p.activePillBg : p.surfaceElevated,
+        shape: StadiumBorder(
+          side: BorderSide(
+            color: isSelected ? p.activePillBg : p.border,
+          ),
         ),
-      ),
-      child: InkWell(
-        customBorder: const StadiumBorder(),
-        onTap: onTap,
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-          child: Text(
-            label,
-            style: GoogleFonts.plusJakartaSans(
-              fontSize: 12,
-              fontWeight: FontWeight.w700,
-              color: isSelected ? p.activePillFg : p.textSecondary,
+        child: InkWell(
+          customBorder: const StadiumBorder(),
+          onTap: onTap,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 7),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
+                  label,
+                  style: GoogleFonts.plusJakartaSans(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w700,
+                    color: isSelected ? p.activePillFg : p.textSecondary,
+                  ),
+                ),
+                if (isLocked) ...[
+                  const SizedBox(width: 5),
+                  Icon(
+                    Icons.lock_rounded,
+                    size: 12,
+                    color: p.activePillFg.withValues(alpha: 0.75),
+                  ),
+                ],
+              ],
             ),
           ),
         ),
@@ -630,18 +1115,200 @@ class _LangTogglePill extends StatelessWidget {
   }
 }
 
+class _AutoScrollPill extends StatelessWidget {
+  const _AutoScrollPill({
+    required this.enabled,
+    required this.paused,
+    required this.onTap,
+  });
+
+  final bool enabled;
+  final bool paused;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = context.palette;
+    final active = enabled && !paused;
+    final fg = active ? p.accent : p.textMuted;
+
+    return Tooltip(
+      message: paused
+          ? 'Auto-scroll paused — tap to re-sync'
+          : (enabled ? 'Auto-scroll is on' : 'Auto-scroll is off'),
+      child: Material(
+        color: active ? p.accentSoft : p.surfaceElevated,
+        shape: StadiumBorder(
+          side: BorderSide(
+            color: active ? p.accent.withValues(alpha: 0.5) : p.border,
+          ),
+        ),
+        child: InkWell(
+          customBorder: const StadiumBorder(),
+          onTap: onTap,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 7),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(
+                  paused
+                      ? Icons.sync_disabled_rounded
+                      : Icons.vertical_align_center_rounded,
+                  size: 13,
+                  color: fg,
+                ),
+                const SizedBox(width: 4),
+                Text(
+                  paused ? 'Paused' : (enabled ? 'Auto' : 'Manual'),
+                  style: GoogleFonts.plusJakartaSans(
+                    fontSize: 11.5,
+                    fontWeight: FontWeight.w700,
+                    color: fg,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _FloatingStatusPill extends StatelessWidget {
+  const _FloatingStatusPill({
+    required this.icon,
+    required this.label,
+    required this.onTap,
+    this.isAccent = false,
+  });
+
+  final IconData icon;
+  final String label;
+  final VoidCallback onTap;
+  final bool isAccent;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = context.palette;
+    return Material(
+      color: isAccent ? p.accent : p.surfaceElevated,
+      elevation: 6,
+      shadowColor: Colors.black.withValues(alpha: 0.35),
+      shape: StadiumBorder(
+        side: BorderSide(
+          color: isAccent ? p.accent : p.border,
+        ),
+      ),
+      child: InkWell(
+        customBorder: const StadiumBorder(),
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(
+                icon,
+                size: 14,
+                color: isAccent ? Colors.white : p.accent,
+              ),
+              const SizedBox(width: 6),
+              Text(
+                label,
+                style: GoogleFonts.plusJakartaSans(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w700,
+                  color: isAccent ? Colors.white : p.textPrimary,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _MiniEqualizer extends StatefulWidget {
+  const _MiniEqualizer({required this.color});
+
+  final Color color;
+
+  @override
+  State<_MiniEqualizer> createState() => _MiniEqualizerState();
+}
+
+class _MiniEqualizerState extends State<_MiniEqualizer>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _ctrl;
+
+  @override
+  void initState() {
+    super.initState();
+    _ctrl = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 900),
+    )..repeat(reverse: true);
+  }
+
+  @override
+  void dispose() {
+    _ctrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AnimatedBuilder(
+      animation: _ctrl,
+      builder: (context, _) {
+        final t = _ctrl.value;
+        final h1 = 4 + 8 * t;
+        final h2 = 12 - 7 * t;
+        final h3 = 6 + 6 * (1 - t);
+        return SizedBox(
+          height: 12,
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.end,
+            children: [
+              _bar(h1),
+              const SizedBox(width: 2),
+              _bar(h2),
+              const SizedBox(width: 2),
+              _bar(h3),
+            ],
+          ),
+        );
+      },
+    );
+  }
+
+  Widget _bar(double height) => Container(
+        width: 2.5,
+        height: height,
+        decoration: BoxDecoration(
+          color: widget.color,
+          borderRadius: BorderRadius.circular(2),
+        ),
+      );
+}
+
 class _LyricLineBlock extends StatelessWidget {
   const _LyricLineBlock({
     required this.line,
     required this.showArabic,
     required this.showRoman,
     required this.showEnglish,
+    required this.isCompact,
   });
 
   final LyricLine line;
   final bool showArabic;
   final bool showRoman;
   final bool showEnglish;
+  final bool isCompact;
 
   @override
   Widget build(BuildContext context) {
@@ -657,22 +1324,22 @@ class _LyricLineBlock extends StatelessWidget {
               textDirection: TextDirection.rtl,
               textAlign: TextAlign.right,
               style: GoogleFonts.ibmPlexSansArabic(
-                fontSize: 20,
+                fontSize: isCompact ? 18 : 20,
                 fontWeight: FontWeight.w600,
-                height: 1.5,
+                height: 1.45,
                 color: p.arabicText,
               ),
             ),
           ),
-          const SizedBox(height: 4),
+          const SizedBox(height: 3),
         ],
         if (showRoman) ...[
           Text(
             line.romanization,
             style: GoogleFonts.plusJakartaSans(
-              fontSize: 14,
+              fontSize: isCompact ? 13.5 : 14,
               fontWeight: FontWeight.w600,
-              height: 1.4,
+              height: 1.38,
               color: p.romanText,
             ),
           ),
@@ -682,9 +1349,9 @@ class _LyricLineBlock extends StatelessWidget {
           Text(
             line.english,
             style: GoogleFonts.plusJakartaSans(
-              fontSize: 14,
+              fontSize: isCompact ? 13.5 : 14,
               fontWeight: FontWeight.w400,
-              height: 1.45,
+              height: 1.42,
               color: p.englishText,
             ),
           ),
