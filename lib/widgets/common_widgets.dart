@@ -131,6 +131,8 @@ class AlbumArtwork extends StatelessWidget {
     final primary = Color(song.accentHex);
     final secondary = Color(song.secondaryHex);
 
+    final imageUrl = song.displayImageUrl;
+
     return Container(
       width: size,
       height: size,
@@ -149,47 +151,71 @@ class AlbumArtwork extends StatelessWidget {
           ),
         ],
       ),
-      child: Stack(
-        children: [
-          Positioned(
-            right: -size * 0.18,
-            bottom: -size * 0.18,
-            child: Container(
-              width: size * 0.72,
-              height: size * 0.72,
-              decoration: BoxDecoration(
-                shape: BoxShape.circle,
-                color: Colors.white.withValues(alpha: 0.12),
+      clipBehavior: Clip.antiAlias,
+      child: imageUrl != null
+          ? Image.network(
+              imageUrl,
+              fit: BoxFit.cover,
+              width: size,
+              height: size,
+              errorBuilder: (_, _, _) => _GradientArtworkFallback(
+                song: song,
+                size: size,
               ),
+            )
+          : _GradientArtworkFallback(song: song, size: size),
+    );
+  }
+}
+
+class _GradientArtworkFallback extends StatelessWidget {
+  const _GradientArtworkFallback({required this.song, required this.size});
+
+  final Song song;
+  final double size;
+
+  @override
+  Widget build(BuildContext context) {
+    return Stack(
+      children: [
+        Positioned(
+          right: -size * 0.18,
+          bottom: -size * 0.18,
+          child: Container(
+            width: size * 0.72,
+            height: size * 0.72,
+            decoration: BoxDecoration(
+              shape: BoxShape.circle,
+              color: Colors.white.withValues(alpha: 0.12),
             ),
           ),
-          Padding(
-            padding: EdgeInsets.all(size * 0.12),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                Icon(
-                  Icons.music_note_rounded,
-                  color: Colors.white.withValues(alpha: 0.9),
-                  size: size * 0.24,
+        ),
+        Padding(
+          padding: EdgeInsets.all(size * 0.12),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              Icon(
+                Icons.music_note_rounded,
+                color: Colors.white.withValues(alpha: 0.9),
+                size: size * 0.24,
+              ),
+              Text(
+                song.title,
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                style: GoogleFonts.plusJakartaSans(
+                  color: Colors.white,
+                  fontWeight: FontWeight.w700,
+                  fontSize: (size * 0.13).clamp(10, 18),
+                  height: 1.15,
                 ),
-                Text(
-                  song.title,
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                  style: GoogleFonts.plusJakartaSans(
-                    color: Colors.white,
-                    fontWeight: FontWeight.w700,
-                    fontSize: (size * 0.13).clamp(10, 18),
-                    height: 1.15,
-                  ),
-                ),
-              ],
-            ),
+              ),
+            ],
           ),
-        ],
-      ),
+        ),
+      ],
     );
   }
 }

@@ -2,7 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:google_fonts/google_fonts.dart';
 
-import '../data/sample_catalog.dart';
+import '../services/lyricly_repository.dart';
 import '../theme/app_theme.dart';
 import '../widgets/common_widgets.dart';
 
@@ -12,10 +12,11 @@ class HomeScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final p = context.palette;
-    final featured = SampleCatalog.featuredSong;
-    final trending = SampleCatalog.songs.where((s) => !s.isFeatured).toList();
-    final recentIds = SampleCatalog.recentSearchSongIds;
-    final artist = SampleCatalog.artists.first;
+    final catalog = CatalogScope.of(context);
+    final featured = catalog.featuredSong;
+    final trending = catalog.trendingSongs;
+    final recentSongs = catalog.recentSearchSongs;
+    final artist = catalog.artists.first;
 
     return AmbientBackdrop(
       child: Scaffold(
@@ -220,43 +221,38 @@ class HomeScreen extends StatelessWidget {
                   ),
                 ),
                 const SizedBox(height: 12),
-                for (final id in recentIds) ...[
-                  Builder(
-                    builder: (context) {
-                      final song = SampleCatalog.songById(id);
-                      return Padding(
-                        padding: const EdgeInsets.only(bottom: 10),
-                        child: LyriclyCard(
-                          borderRadius: 999,
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 20,
-                            vertical: 14,
-                          ),
-                          onTap: () =>
-                              context.push('/lyricPlayer?songId=${song.id}'),
-                          child: Row(
-                            children: [
-                              Icon(Icons.history_rounded,
-                                  size: 18, color: p.accent),
-                              const SizedBox(width: 12),
-                              Expanded(
-                                child: Text(
-                                  song.title,
-                                  textAlign: TextAlign.center,
-                                  style: GoogleFonts.plusJakartaSans(
-                                    fontSize: 14,
-                                    fontWeight: FontWeight.w600,
-                                    color: p.textPrimary,
-                                  ),
-                                ),
+                for (final song in recentSongs) ...[
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 10),
+                    child: LyriclyCard(
+                      borderRadius: 999,
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 20,
+                        vertical: 14,
+                      ),
+                      onTap: () =>
+                          context.push('/lyricPlayer?songId=${song.id}'),
+                      child: Row(
+                        children: [
+                          Icon(Icons.history_rounded,
+                              size: 18, color: p.accent),
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: Text(
+                              song.title,
+                              textAlign: TextAlign.center,
+                              style: GoogleFonts.plusJakartaSans(
+                                fontSize: 14,
+                                fontWeight: FontWeight.w600,
+                                color: p.textPrimary,
                               ),
-                              Icon(Icons.arrow_forward_ios_rounded,
-                                  size: 14, color: p.textMuted),
-                            ],
+                            ),
                           ),
-                        ),
-                      );
-                    },
+                          Icon(Icons.arrow_forward_ios_rounded,
+                              size: 14, color: p.textMuted),
+                        ],
+                      ),
+                    ),
                   ),
                 ],
 

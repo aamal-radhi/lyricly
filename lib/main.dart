@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import 'app_router.dart';
+import 'services/lyricly_repository.dart';
 import 'theme/app_theme.dart';
 
 void main() {
@@ -16,10 +17,18 @@ class LyriclyApp extends StatefulWidget {
 
 class _LyriclyAppState extends State<LyriclyApp> {
   final _themeController = ThemeController();
+  final _catalogController = CatalogController();
+
+  @override
+  void initState() {
+    super.initState();
+    _catalogController.loadFromSupabase();
+  }
 
   @override
   void dispose() {
     _themeController.dispose();
+    _catalogController.dispose();
     super.dispose();
   }
 
@@ -27,18 +36,21 @@ class _LyriclyAppState extends State<LyriclyApp> {
   Widget build(BuildContext context) {
     return ThemeScope(
       controller: _themeController,
-      child: ListenableBuilder(
-        listenable: _themeController,
-        builder: (context, _) {
-          return MaterialApp.router(
-            title: 'Lyricly',
-            debugShowCheckedModeBanner: false,
-            theme: buildLyriclyTheme(Brightness.light),
-            darkTheme: buildLyriclyTheme(Brightness.dark),
-            themeMode: _themeController.mode,
-            routerConfig: appRouter,
-          );
-        },
+      child: CatalogScope(
+        controller: _catalogController,
+        child: ListenableBuilder(
+          listenable: _themeController,
+          builder: (context, _) {
+            return MaterialApp.router(
+              title: 'Lyricly',
+              debugShowCheckedModeBanner: false,
+              theme: buildLyriclyTheme(Brightness.light),
+              darkTheme: buildLyriclyTheme(Brightness.dark),
+              themeMode: _themeController.mode,
+              routerConfig: appRouter,
+            );
+          },
+        ),
       ),
     );
   }

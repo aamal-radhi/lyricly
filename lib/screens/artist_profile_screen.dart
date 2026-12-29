@@ -2,7 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:google_fonts/google_fonts.dart';
 
-import '../data/sample_catalog.dart';
+import '../services/lyricly_repository.dart';
 import '../theme/app_theme.dart';
 import '../widgets/common_widgets.dart';
 
@@ -14,8 +14,9 @@ class ArtistProfileScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final p = context.palette;
-    final artist = SampleCatalog.artistById(artistId);
-    final tracks = SampleCatalog.songsByArtist(artist.id);
+    final catalog = CatalogScope.of(context);
+    final artist = catalog.artistById(artistId);
+    final tracks = catalog.songsByArtist(artist.id);
 
     return AmbientBackdrop(
       child: Scaffold(

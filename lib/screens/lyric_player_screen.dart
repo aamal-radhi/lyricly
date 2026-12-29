@@ -3,8 +3,8 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 
-import '../data/sample_catalog.dart';
 import '../models/lyricly_models.dart';
+import '../services/lyricly_repository.dart';
 import '../theme/app_theme.dart';
 import '../widgets/common_widgets.dart';
 
@@ -18,21 +18,25 @@ class LyricPlayerScreen extends StatefulWidget {
 }
 
 class _LyricPlayerScreenState extends State<LyricPlayerScreen> {
-  late Song _song;
+  Song? _song;
+  Song get _activeSong => _song!;
   bool _showArabic = true;
   bool _showRoman = true;
   bool _showEnglish = true;
   bool _isPlaying = false;
-  int _currentSeconds = 6;
+  int _currentSeconds = 0;
   Timer? _timer;
 
   @override
-  void initState() {
-    super.initState();
-    _song = SampleCatalog.songById(widget.songId);
-    _currentSeconds = _song.sections.isNotEmpty
-        ? _song.sections.first.startSeconds
-        : 0;
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final updated = CatalogScope.of(context).songById(widget.songId);
+    if (_song == null || _song!.id != updated.id || _song!.sections.length != updated.sections.length) {
+      _song = updated;
+      _currentSeconds = _song!.sections.isNotEmpty
+          ? _song!.sections.first.startSeconds
+          : 0;
+    }
   }
 
   @override
@@ -40,11 +44,12 @@ class _LyricPlayerScreenState extends State<LyricPlayerScreen> {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.songId != widget.songId) {
       _stopTimer();
+      final updated = CatalogScope.of(context).songById(widget.songId);
       setState(() {
-        _song = SampleCatalog.songById(widget.songId);
+        _song = updated;
         _isPlaying = false;
-        _currentSeconds = _song.sections.isNotEmpty
-            ? _song.sections.first.startSeconds
+        _currentSeconds = updated.sections.isNotEmpty
+            ? updated.sections.first.startSeconds
             : 0;
       });
     }
@@ -69,7 +74,7 @@ class _LyricPlayerScreenState extends State<LyricPlayerScreen> {
       _timer = Timer.periodic(const Duration(seconds: 1), (_) {
         if (!mounted) return;
         setState(() {
-          if (_currentSeconds < _song.durationSeconds) {
+          if (_currentSeconds < _activeSong.durationSeconds) {
             _currentSeconds++;
           } else {
             _currentSeconds = 0;
@@ -85,14 +90,14 @@ class _LyricPlayerScreenState extends State<LyricPlayerScreen> {
 
   void _seekTo(int seconds) {
     setState(() {
-      _currentSeconds = seconds.clamp(0, _song.durationSeconds);
+      _currentSeconds = seconds.clamp(0, _activeSong.durationSeconds);
       if (!_isPlaying) {
         _isPlaying = true;
         _timer?.cancel();
         _timer = Timer.periodic(const Duration(seconds: 1), (_) {
           if (!mounted) return;
           setState(() {
-            if (_currentSeconds < _song.durationSeconds) {
+            if (_currentSeconds < _activeSong.durationSeconds) {
               _currentSeconds++;
             } else {
               _isPlaying = false;
@@ -116,7 +121,7 @@ class _LyricPlayerScreenState extends State<LyricPlayerScreen> {
           title: Column(
             children: [
               Text(
-                _song.title,
+                _activeSong.title,
                 style: GoogleFonts.plusJakartaSans(
                   fontSize: 18,
                   fontWeight: FontWeight.w800,
@@ -124,7 +129,7 @@ class _LyricPlayerScreenState extends State<LyricPlayerScreen> {
                 ),
               ),
               Text(
-                '(${_song.englishTitle})',
+                '(${_activeSong.englishTitle})',
                 style: GoogleFonts.plusJakartaSans(
                   fontSize: 12,
                   fontWeight: FontWeight.w500,
@@ -179,8 +184,8 @@ class _LyricPlayerScreenState extends State<LyricPlayerScreen> {
 
   Widget _buildPlayerPane(BuildContext context) {
     final p = context.palette;
-    final primary = Color(_song.accentHex);
-    final secondary = Color(_song.secondaryHex);
+    final primary = Color(_activeSong.accentHex);
+    final secondary = Color(_activeSong.secondaryHex);
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -235,7 +240,7 @@ class _LyricPlayerScreenState extends State<LyricPlayerScreen> {
                       ),
                       const SizedBox(height: 12),
                       Text(
-                        '${_song.artistName}  •  ${_song.title}',
+                        '${_activeSong.artistName}  •  ${_activeSong.title}',
                         style: GoogleFonts.plusJakartaSans(
                           color: Colors.white.withValues(alpha: 0.92),
                           fontSize: 13,
@@ -265,7 +270,7 @@ class _LyricPlayerScreenState extends State<LyricPlayerScreen> {
                         child: Slider(
                           value: _currentSeconds.toDouble(),
                           min: 0,
-                          max: _song.durationSeconds.toDouble(),
+                          max: _activeSong.durationSeconds.toDouble(),
                           onChanged: (v) =>
                               setState(() => _currentSeconds = v.round()),
                         ),
@@ -281,7 +286,7 @@ class _LyricPlayerScreenState extends State<LyricPlayerScreen> {
                             ),
                           ),
                           Text(
-                            formatSeconds(_song.durationSeconds),
+                            formatSeconds(_activeSong.durationSeconds),
                             style: GoogleFonts.plusJakartaSans(
                               fontSize: 11,
                               color: Colors.white.withValues(alpha: 0.9),
@@ -301,9 +306,9 @@ class _LyricPlayerScreenState extends State<LyricPlayerScreen> {
           spacing: 8,
           runSpacing: 8,
           children: [
-            MetaChip(label: 'ALBUM', value: _song.album),
-            MetaChip(label: 'YEAR', value: '${_song.year}'),
-            MetaChip(label: 'LYRICIST', value: _song.lyricist),
+            MetaChip(label: 'ALBUM', value: _activeSong.album),
+            MetaChip(label: 'YEAR', value: '${_activeSong.year}'),
+            MetaChip(label: 'LYRICIST', value: _activeSong.lyricist),
           ],
         ),
       ],
@@ -341,7 +346,7 @@ class _LyricPlayerScreenState extends State<LyricPlayerScreen> {
       ],
     );
 
-    final sectionsList = _song.sections.map((section) {
+    final sectionsList = _activeSong.sections.map((section) {
       final isActive = _currentSeconds >= section.startSeconds &&
           _currentSeconds <= section.endSeconds;
       return Padding(

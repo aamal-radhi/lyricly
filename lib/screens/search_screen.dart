@@ -2,7 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:google_fonts/google_fonts.dart';
 
-import '../data/sample_catalog.dart';
+import '../services/lyricly_repository.dart';
 import '../theme/app_theme.dart';
 import '../widgets/common_widgets.dart';
 
@@ -26,8 +26,9 @@ class _SearchScreenState extends State<SearchScreen> {
   @override
   Widget build(BuildContext context) {
     final p = context.palette;
+    final catalog = CatalogScope.of(context);
     final q = _query.trim().toLowerCase();
-    final results = SampleCatalog.songs.where((s) {
+    final results = catalog.songs.where((s) {
       if (q.isEmpty) return true;
       return s.title.toLowerCase().contains(q) ||
           s.englishTitle.toLowerCase().contains(q) ||
