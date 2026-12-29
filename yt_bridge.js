@@ -136,10 +136,7 @@
         enablejsapi: 1,
         playsinline: 1,
         rel: 0,
-        iv_load_policy: 3,
-        cc_load_policy: 0,
-        controls: 1,
-        fs: 1,
+        modestbranding: 1,
       };
       if (window.location && window.location.origin && window.location.origin !== 'null') {
         playerVars.origin = window.location.origin;
